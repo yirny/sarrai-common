@@ -4979,14 +4979,14 @@ namespace Theme
 			DrawGrip(draw, row.fillMin.x, nameMidY, a_grip);
 		}
 		// The marks, right of the name on its line, in LabelText's grey, or the trailing text in
-		// their place; the name is cut short of them. Each mark names itself in a tooltip while
+		// their place (in that grey too when dimmed); the name is cut short of them. Each mark names itself in a tooltip while
 		// the mouse is over it.
 		const float side = ImGui::GetTextLineHeight();
 		const float marksRight = row.fillMax.x - ImGui::GetStyle().FramePadding.x;
 		float       nameRight = marksRight;
 		if (a_marks.trailing) {
 			const float width = ImGui::CalcTextSize(a_marks.trailing).x;
-			draw->AddText(ImVec2(marksRight - width, textY), ImGui::GetColorU32(ImGuiCol_Text), a_marks.trailing);
+			draw->AddText(ImVec2(marksRight - width, textY), ImGui::GetColorU32(a_marks.trailingDim ? ImGuiCol_TextDisabled : ImGuiCol_Text), a_marks.trailing);
 			nameRight -= width + kOutfitMarkGap * g_scale;
 		} else {
 			DrawOutfitMarks(draw, ImVec2(marksRight, textY + side * 0.5f), a_marks, ImGui::GetColorU32(ImGuiCol_TextDisabled), (std::max)(1.0f, kMarkLineWidth * g_scale));

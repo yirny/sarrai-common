@@ -567,7 +567,7 @@ namespace Theme
 	// chosen for a situation (`situations` is its tooltip, `For Town, Warm`; null for none); a
 	// warning mark in the error colour nearest the name (`warning` is its tooltip; null for none).
 	// `trailing` (null for none) is a text drawn there in the text colour in place of the marks,
-	// its right end where theirs would be.
+	// its right end where theirs would be; with `trailingDim`, in the marks' grey.
 	struct OutfitMarks
 	{
 		bool        current = false;
@@ -575,6 +575,7 @@ namespace Theme
 		const char* situations = nullptr;
 		const char* warning = nullptr;
 		const char* trailing = nullptr;
+		bool        trailingDim = false;
 	};
 
 	// A row with the outfit's name, ending in an ellipsis short of `marks`, after its `icon`

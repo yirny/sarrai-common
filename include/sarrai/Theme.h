@@ -372,7 +372,8 @@ namespace Theme
 		kStar,         // the Situations tab's star
 		kPalette,      // the Appearance tab's palette
 		kLightning,    // a lightning bolt, filled
-		kHammer        // a smith's hammer, filled
+		kHammer,       // a smith's hammer, filled
+		kPeople        // the Groups tab's two people, one behind the other
 	};
 
 	// A part of HeadingText's run subtitle or of HeadingRunText's line. With `icon` (a square as LabelText draws it) or
@@ -736,6 +737,7 @@ namespace Theme
 		kDress,       // a bare dress form: a padded torso on a stand
 		kWardrobe,    // a wardrobe: a double arched cornice over two doors and a drawer, on short legs
 		kSituations,  // the star, point down, that marks an outfit chosen for a situation (OutfitMarks)
+		kGroups,      // two people, heads and shoulders, one behind the other
 		kChests,      // a chest: a domed lid on a box, a clasp where they meet
 		kAppearance   // a painter's palette
 	};

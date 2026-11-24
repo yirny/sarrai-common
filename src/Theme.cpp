@@ -2355,6 +2355,25 @@ namespace
 		StrokeRect(a_draw, a_frame.Pixel(0.44f, kLidEdge - 0.04f), a_frame.Pixel(0.56f, kLidEdge + 0.12f), 0.02f * s, a_color, a_thick);
 	}
 
+	// Two people, heads and shoulders: one in front at the left, and the head and right shoulder
+	// of one behind at the right, the rest of them hidden by the first.
+	void DrawPeopleIcon(ImDrawList* a_draw, const IconFrame& a_frame, ImU32 a_color, float a_thick)
+	{
+		const float s = a_frame.side;
+		const auto  cap = [&](ImVec2 a_end) { a_draw->AddCircleFilled(a_end, a_thick * 0.5f, a_color); };  // ImGui's lines end square
+		a_draw->AddCircle(a_frame.Curve(0.38f, 0.38f), 0.13f * s, a_color, 0, a_thick);
+		a_draw->PathLineTo(a_frame.Pixel(0.14f, 0.86f));
+		a_draw->PathBezierCubicCurveTo(a_frame.Curve(0.14f, 0.56f), a_frame.Curve(0.62f, 0.56f), a_frame.Pixel(0.62f, 0.86f));
+		a_draw->PathStroke(a_color, ImDrawFlags_None, a_thick);
+		a_draw->AddCircle(a_frame.Curve(0.64f, 0.28f), 0.11f * s, a_color, 0, a_thick);
+		a_draw->PathLineTo(a_frame.Curve(0.64f, 0.535f));
+		a_draw->PathBezierCubicCurveTo(a_frame.Curve(0.78f, 0.535f), a_frame.Curve(0.86f, 0.62f), a_frame.Pixel(0.86f, 0.76f));
+		a_draw->PathStroke(a_color, ImDrawFlags_None, a_thick);
+		for (const auto end : { a_frame.Pixel(0.14f, 0.86f), a_frame.Pixel(0.62f, 0.86f), a_frame.Curve(0.64f, 0.535f), a_frame.Pixel(0.86f, 0.76f) }) {
+			cap(end);
+		}
+	}
+
 	// After "Wardrobe" by Magnific on Flaticon (Premium licence).
 	// A wardrobe: a cornice of two arches, the upper one running out past the body, over two
 	// doors with upright handles either side of the seam, a drawer under a shelf, on two short
@@ -2442,6 +2461,8 @@ namespace
 			return DrawLightningIcon;
 		case Theme::HeadingIcon::kHammer:
 			return DrawHammerIcon;
+		case Theme::HeadingIcon::kPeople:
+			return DrawPeopleIcon;
 		case Theme::HeadingIcon::kNone:
 			break;
 		}
@@ -2462,6 +2483,8 @@ namespace
 			return 0.5225f;  // the neck's top 0.115 to the feet 0.93
 		case Theme::HeadingIcon::kChest:
 			return 0.57f;  // the lid's top 0.275 to the box's bottom 0.86
+		case Theme::HeadingIcon::kPeople:
+			return 0.515f;  // the head behind's top 0.17 to the shoulders' bottom 0.86
 		case Theme::HeadingIcon::kStar:
 		case Theme::HeadingIcon::kWardrobe:   // the crest to the legs, the source's square about the middle
 		case Theme::HeadingIcon::kPalette:    // the board, round about the frame's middle
@@ -4110,6 +4133,9 @@ namespace Theme
 			break;
 		case TabIcon::kSituations:
 			drawCentred(HeadingIcon::kStar);
+			break;
+		case TabIcon::kGroups:
+			drawCentred(HeadingIcon::kPeople);
 			break;
 		case TabIcon::kChests:
 			drawCentred(HeadingIcon::kChest);

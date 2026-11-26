@@ -4826,9 +4826,9 @@ namespace Theme
 		ImGui::PopStyleVar();
 	}
 
-	// Nordic's arrow column, then the checkbox at the row's start (Vanilla and Nordic, the
-	// game's box) or the check mark at its right end (Modern, or a missing texture), then
-	// the label.
+	// Nordic's arrow column (not beside the game's box, which already shows the tick), then
+	// the checkbox at the row's start (Vanilla and Nordic, the game's box) or the check mark
+	// at its right end (Modern, or a missing texture), then the label.
 	bool DropdownRow(const char* a_label, bool* a_ticked, bool a_checkbox)
 	{
 		constexpr float kCheckRatio = 0.25f;  // half the check mark's width, of the font size
@@ -4849,15 +4849,15 @@ namespace Theme
 		const float  midY = (topLeft.y + bottomRight.y) * 0.5f;
 		auto*        draw = ImGui::GetWindowDrawList();
 		DrawRowFills(draw, topLeft, bottomRight, ticked, hovered, style.FrameRounding);
-		float x = topLeft.x + style.FramePadding.x;
-		if (g_skin == Skin::kNordic) {
+		float      x = topLeft.x + style.FramePadding.x;
+		const bool boxFirst = a_checkbox && HasGameCheckbox();
+		if (g_skin == Skin::kNordic && !boxFirst) {
 			const float arrow = SelectArrowSize().x;
 			if (ticked) {
 				DrawSelectArrow(draw, ImVec2(x + arrow * 0.5f, midY));
 			}
 			x += arrow + style.ItemInnerSpacing.x;
 		}
-		const bool boxFirst = a_checkbox && HasGameCheckbox();
 		if (boxFirst) {
 			const ImVec2 box(g_checkBox.size.x * g_scale, g_checkBox.size.y * g_scale);
 			DrawGameCheckbox(draw, ImVec2(x, midY - box.y * 0.5f), ticked);
@@ -4879,11 +4879,10 @@ namespace Theme
 	{
 		const auto& style = ImGui::GetStyle();
 		float       width = ImGui::CalcTextSize(a_label).x + style.FramePadding.x * 2.0f;
-		if (g_skin == Skin::kNordic) {
-			width += SelectArrowSize().x + style.ItemInnerSpacing.x;
-		}
 		if (a_checkbox && HasGameCheckbox()) {
 			width += g_checkBox.size.x * g_scale + style.ItemInnerSpacing.x;
+		} else if (g_skin == Skin::kNordic) {
+			width += SelectArrowSize().x + style.ItemInnerSpacing.x;
 		}
 		return width;
 	}

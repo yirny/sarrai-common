@@ -445,6 +445,19 @@ namespace Theme
 	void HeadingText(HeadingIcon icon, const char* text, const char* subtitle = nullptr);
 	void HeadingText(HeadingIcon icon, const char* text, std::span<const SubtitleRun> subtitle);
 
+	// HeadingText whose own line is a dropdown: `icon` and `text` as HeadingText draws them,
+	// then the skin's dropdown arrow, lit while hovered or open; the line is one button,
+	// reached by keyboard navigation too. The subtitle and Nordic's rule follow as HeadingText
+	// draws them. Used like BeginCombo / EndCombo, always paired: fill the popup, which opens
+	// under the line as a dropdown's, only when BeginHeadingDropdown returned true (DropdownRow,
+	// each row given its own ID), then call EndHeadingDropdown with that result. The popup is
+	// at least `rowsWidth` wide inside its padding (the widest DropdownRowWidth) and scrolls
+	// rather than leave the screen.
+	// Contract: the texts are shown as they are; `id` is the line's ImGui ID.
+	bool BeginHeadingDropdown(const char* id, HeadingIcon icon, const char* text, const char* subtitle, float rowsWidth);
+	bool BeginHeadingDropdown(const char* id, HeadingIcon icon, const char* text, std::span<const SubtitleRun> subtitle, float rowsWidth);
+	void EndHeadingDropdown(bool open);
+
 	// LabelText starting with `icon`, an 18px square in its grey, its drawing centred on the
 	// capitals' height, and 6px.
 	void LabelText(const char* text, HeadingIcon icon, bool opensField = true);

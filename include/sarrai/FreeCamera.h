@@ -9,8 +9,8 @@ namespace RE
 // A camera the plugin's window drives (see FreeCamera.cpp): the engine's free camera,
 // as the tfc console command gives it, with the engine's own input off. It
 // starts where the camera is, looking the same way, and moves only as the
-// window reports mouse and key input over the game (ViewInput) or as
-// CentreSideways puts it.
+// window reports mouse and key input over the game (ViewInput), as
+// CentreSideways puts it, or as Retarget carries it to another actor.
 //
 // Contract: every function runs on the game thread, except Gliding.
 namespace FreeCamera
@@ -85,6 +85,16 @@ namespace FreeCamera
 	// calling Move each frame, with empty input when there is none, until it is false.
 	// Contract: safe from any thread; the window reads it on the render thread.
 	bool Gliding();
+
+	// Moves the camera from the actor Begin (or the last Retarget) took to `actor`, at once, and
+	// makes `actor` the one a left drag turns around and Move's actor limits are measured from,
+	// as Begin measures them. The camera keeps its place against the actor before in that actor's
+	// own frame (their heading and feet): the same lengths forward of `actor`, to their right
+	// and above their feet, and the same heading less theirs; the pitch stays. A glide or an
+	// eased wheel step under way ends. Moved to the player, their third-person model is shown
+	// as Begin shows it, and End hides it again for first person. False, with nothing changed,
+	// without Begin.
+	bool Retarget(RE::Actor& actor);
 
 	// Puts back everything Begin changed, the first or third person view and the
 	// third person camera's turn around the player included; does nothing when

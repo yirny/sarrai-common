@@ -6,9 +6,10 @@
 //   Helpers    - free camera fields, the third person state, the toggle that
 //                keeps the control switches, the first / third person switch
 //                and its way back, the player's body shown for the free camera and
-//                hidden again, the start at the player's eyes or behind them, the limit clamps,
-//                a frame of the sideways glide and of the wheel's ease
-//   API        - Begin / Move / CentreSideways / Gliding / End
+//                hidden again, the start at the player's eyes or behind them, the start the
+//                limits are measured from, the camera carried from one actor to another, the
+//                limit clamps, a frame of the sideways glide and of the wheel's ease
+//   API        - Begin / Move / CentreSideways / Gliding / Retarget / End
 //
 // Entering and leaving the free camera follows Tailor 3.0's own outfit preview
 // (src/preview/TailorPreviewSession.cpp and PreviewSessionPolicy.h in its
@@ -297,6 +298,39 @@ namespace
 		free.rotation.x = 0.0f;
 	}
 
+	// Where the camera starts against `actor`, which Move's actor limits are measured from:
+	// the session's actor, anchor, actorStart, actorHeight, startDistance, startSide and
+	// startRise, as Begin and Retarget read them.
+	void MeasureStart(Session& session, const RE::FreeCameraState& free, RE::Actor& actor)
+	{
+		session.actor = actor.GetHandle();
+		session.anchor = free.translation;
+		session.actorStart = actor.GetPosition();
+		session.actorHeight = actor.GetHeight();
+		const auto         startOffset = free.translation - session.actorStart;
+		const RE::NiPoint3 startLevel{ std::sin(free.rotation.y), std::cos(free.rotation.y), 0.0f };
+		const RE::NiPoint3 startRight{ std::cos(free.rotation.y), -std::sin(free.rotation.y), 0.0f };
+		session.startDistance = -startOffset.Dot(startLevel);
+		session.startSide = std::abs(startOffset.Dot(startRight));
+		session.startRise = startOffset.z;
+	}
+
+	// Puts the camera where it stood against `from` against `to`: the same lengths forward
+	// of them, to their right and above their feet, each in that actor's own frame (their
+	// heading and feet), and the same heading less theirs. The pitch stays.
+	void CarryOver(RE::FreeCameraState& free, RE::Actor& from, RE::Actor& to)
+	{
+		const auto  offset = free.translation - from.GetPosition();
+		const float fromHeading = from.GetAngleZ();
+		const float forward = offset.x * std::sin(fromHeading) + offset.y * std::cos(fromHeading);
+		const float right = offset.x * std::cos(fromHeading) - offset.y * std::sin(fromHeading);
+		const float toHeading = to.GetAngleZ();
+		const auto  feet = to.GetPosition();
+		free.translation = { feet.x + forward * std::sin(toHeading) + right * std::cos(toHeading),
+			feet.y + forward * std::cos(toHeading) - right * std::sin(toHeading), feet.z + offset.z };
+		free.rotation.y += toHeading - fromHeading;
+	}
+
 	// Pulls a place that has left the limits back onto them. A zero limit is not applied.
 	void ClampToAnchor(RE::NiPoint3& place, const RE::NiPoint3& anchor, FreeCamera::MoveLimits limits)
 	{
@@ -440,20 +474,11 @@ namespace FreeCamera
 		free->verticalDirection = 0;
 		free->lockToZPlane = false;
 
-		session.actor = actor.GetHandle();
 		// Brought into -pi..pi once: the engine may keep the angle as 0..2pi.
 		session.pitch = std::clamp(std::remainder(free->rotation.x, 2.0f * std::numbers::pi_v<float>), -kMaxPitch, kMaxPitch);
 		session.invertY = ReadInvertY();
 		session.lookRadiansPerPixel = ReadLookRadiansPerPixel();
-		session.anchor = free->translation;
-		session.actorStart = actor.GetPosition();
-		session.actorHeight = actor.GetHeight();
-		const auto         startOffset = free->translation - session.actorStart;
-		const RE::NiPoint3 startLevel{ std::sin(free->rotation.y), std::cos(free->rotation.y), 0.0f };
-		const RE::NiPoint3 startRight{ std::cos(free->rotation.y), -std::sin(free->rotation.y), 0.0f };
-		session.startDistance = -startOffset.Dot(startLevel);
-		session.startSide = std::abs(startOffset.Dot(startRight));
-		session.startRise = startOffset.z;
+		MeasureStart(session, *free, actor);
 		session.active = true;
 		g_session = std::move(session);
 		logger::info("Free camera on {:08X}{} (invert Y: {}, look {:.6f} rad/px, {:.1f} units away, {:.1f} sideways, {:+.1f} up, actor {:.1f} tall)", actor.GetFormID(),
@@ -546,6 +571,33 @@ namespace FreeCamera
 	bool Gliding()
 	{
 		return g_gliding.load();
+	}
+
+	bool Retarget(RE::Actor& actor)
+	{
+		auto* camera = RE::PlayerCamera::GetSingleton();
+		auto* free = camera ? FreeState(*camera) : nullptr;
+		if (!g_session.active || !free || camera->currentState.get() != free) {
+			return false;
+		}
+		// The actor before is near (the caller's rule), so still in memory; without them the
+		// camera stays where it is and only the limits follow the new actor.
+		if (const auto from = g_session.actor.get()) {
+			CarryOver(*free, *from, actor);
+		} else {
+			logger::warn("Free camera: the actor before is gone; the camera stays for {:08X}", actor.GetFormID());
+		}
+		g_session.glideSeconds = 0.0f;
+		g_session.zoomLeft = 0.0f;
+		g_gliding.store(false);
+		MeasureStart(g_session, *free, actor);
+		// First person hid the player's third-person model; the camera now shows them.
+		if (actor.IsPlayerRef() && !g_session.shownBody) {
+			g_session.shownBody = ShowPlayerBody();
+		}
+		logger::info("Free camera moved to {:08X} ({:.1f} units away, {:.1f} sideways, {:+.1f} up)", actor.GetFormID(), g_session.startDistance, g_session.startSide,
+			g_session.startRise);
+		return true;
 	}
 
 	void End()

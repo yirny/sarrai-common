@@ -3282,6 +3282,36 @@ namespace Theme
 			ImGui::TextUnformatted(a_text);
 		}
 
+		// A heading dropdown's line (BeginHeadingDropdown): `a_icon` and `a_text` as
+		// DrawHeadingLine draws them, then the dropdown arrow, lit while hovered or `a_open`;
+		// the three are one button. Returns the line's rect; `a_pressed` gets its click.
+		// Contract: in the heading's font.
+		ImRect DrawHeadingDropdownLine(const char* a_id, HeadingIcon a_icon, const char* a_text, bool a_open, bool& a_pressed)
+		{
+			const bool   hasIcon = a_icon != HeadingIcon::kNone;
+			const float  side = hasIcon ? HeadingLineIconSide() : 0.0f;
+			const float  gap = hasIcon ? kRowIconGap * g_scale : 0.0f;
+			const float  textWidth = ImGui::CalcTextSize(a_text).x;
+			const ImVec2 arrow = DropdownArrowSize();
+			const float  width = side + gap + textWidth + ImGui::GetStyle().ItemInnerSpacing.x + arrow.x;
+			if (g_skin == Skin::kNordic) {
+				CentreOnLine(width);
+			}
+			const ImVec2 topLeft = ImGui::GetCursorScreenPos();
+			const ImVec2 bottomRight(topLeft.x + width, topLeft.y + ImGui::GetTextLineHeight());
+			a_pressed = ImGui::InvisibleButton(a_id, ImVec2(width, bottomRight.y - topLeft.y), ImGuiButtonFlags_EnableNav);
+			const bool  lit = a_open || ImGui::IsItemHovered();
+			auto*       draw = ImGui::GetWindowDrawList();
+			const ImU32 colour = ImGui::GetColorU32(ImGuiCol_Text);
+			const float capsMiddle = topLeft.y + CapsMiddle();
+			if (hasIcon) {
+				DrawIconCentredOn(draw, a_icon, topLeft.x, capsMiddle, side, colour, HeadingLineIconThick());
+			}
+			draw->AddText(ImVec2(topLeft.x + side + gap, topLeft.y), colour, a_text);
+			DrawDropdownArrow(draw, ImVec2(bottomRight.x - arrow.x, capsMiddle - arrow.y * 0.5f), arrow, lit);
+			return ImRect(topLeft, bottomRight);
+		}
+
 		// `a_drawLine`, the heading line, in the heading's font, then `a_drawSubtitle` when
 		// `a_subtitled`, then Nordic's rule.
 		template <class DrawLine, class DrawSubtitle>
@@ -3328,6 +3358,69 @@ namespace Theme
 				ImGui::PopStyleVar();
 			}
 		}
+
+		// The subtitle of HeadingText's plain-text form (DrawHeadingLines' a_drawSubtitle).
+		void DrawPlainSubtitle(const char* a_subtitle)
+		{
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			// Nordic centres a subtitle that fits on one line; a longer one wraps from the left.
+			const float width = ImGui::CalcTextSize(a_subtitle).x;
+			if (g_skin == Skin::kNordic && width <= ImGui::GetContentRegionAvail().x) {
+				CentreOnLine(width);
+				ImGui::TextUnformatted(a_subtitle);
+			} else {
+				ImGui::TextWrapped("%s", a_subtitle);
+			}
+			ImGui::PopStyleColor();
+		}
+
+		// The subtitle of HeadingText's run form.
+		void DrawRunSubtitle(std::span<const SubtitleRun> a_subtitle)
+		{
+			DrawRuns(a_subtitle, { ImGui::GetColorU32(ImGuiCol_TextDisabled), kHeadingIconSide * g_scale, (std::max)(1.0f, g_scale), true });  // 1px lines at 1080p
+		}
+
+		// BeginHeadingDropdown: the heading with its dropdown line, then the popup, opened as
+		// ImGui::BeginCombo opens its own under the line, in Theme::BeginCombo's padding, field
+		// style and scroll bar fade.
+		template <class DrawSubtitle>
+		bool BeginHeadingDropdownWith(const char* a_id, HeadingIcon a_icon, const char* a_text, float a_rowsWidth, bool a_subtitled, DrawSubtitle&& a_drawSubtitle)
+		{
+			const ImGuiID id = ImGui::GetID(a_id);
+			const ImGuiID popup = ImHashStr("##ComboPopup", 0, id);  // ImGui::BeginCombo's name for its popup
+			bool          open = ImGui::IsPopupOpen(popup, ImGuiPopupFlags_None);
+			ImRect        line;
+			DrawHeadingLines(
+				[&] {
+					bool pressed = false;
+					line = DrawHeadingDropdownLine(a_id, a_icon, a_text, open, pressed);
+					if (pressed && !open) {
+						ImGui::OpenPopupEx(popup, ImGuiPopupFlags_None);
+						open = true;
+					}
+				},
+				a_subtitled, a_drawSubtitle);
+			if (!open) {
+				return false;
+			}
+
+			const auto   field = SkinnedStyle(FieldStyle{});
+			const ImVec2 padding = g_skin == Skin::kModern ? kModernDropdownPadding : kSquareDropdownPadding;
+			// The popup's sides are padded as DropdownWidth counts them; it ends at the screen's
+			// bottom, scrolling past that.
+			const float width = a_rowsWidth + (std::max)(padding.x * g_scale, FieldTextInset(field)) * 2.0f;
+			const float height = ImGui::GetIO().DisplaySize.y - line.Max.y - ImGui::GetStyle().WindowPadding.y;
+			ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(FLT_MAX, (std::max)(height, ImGui::GetFrameHeightWithSpacing())));
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padding.x * g_scale, padding.y * g_scale));
+			const auto pushed = PushFieldStyle(field);
+			g_comboFadeId = id;
+			const int  colors = PushScrollbarColors(g_comboFadeId);
+			const bool began = ImGui::BeginComboPopup(popup, line, ImGuiComboFlags_None);
+			ImGui::PopStyleColor(colors);
+			PopFieldStyle(pushed);
+			ImGui::PopStyleVar();
+			return began;
+		}
 	}
 
 	void HeadingText(const char* a_text, const char* a_subtitle)
@@ -3342,24 +3435,30 @@ namespace Theme
 
 	void HeadingText(HeadingIcon a_icon, const char* a_text, const char* a_subtitle)
 	{
-		DrawHeadingLines([a_text, a_icon] { DrawHeadingLine(a_text, a_icon); }, a_subtitle && *a_subtitle, [a_subtitle] {
-			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-			// Nordic centres a subtitle that fits on one line; a longer one wraps from the left.
-			const float width = ImGui::CalcTextSize(a_subtitle).x;
-			if (g_skin == Skin::kNordic && width <= ImGui::GetContentRegionAvail().x) {
-				CentreOnLine(width);
-				ImGui::TextUnformatted(a_subtitle);
-			} else {
-				ImGui::TextWrapped("%s", a_subtitle);
-			}
-			ImGui::PopStyleColor(); });
+		DrawHeadingLines([a_text, a_icon] { DrawHeadingLine(a_text, a_icon); }, a_subtitle && *a_subtitle, [a_subtitle] { DrawPlainSubtitle(a_subtitle); });
 	}
 
 	void HeadingText(HeadingIcon a_icon, const char* a_text, std::span<const SubtitleRun> a_subtitle)
 	{
-		DrawHeadingLines([a_text, a_icon] { DrawHeadingLine(a_text, a_icon); }, !a_subtitle.empty(), [a_subtitle] {
-			DrawRuns(a_subtitle, { ImGui::GetColorU32(ImGuiCol_TextDisabled), kHeadingIconSide * g_scale, (std::max)(1.0f, g_scale), true });  // 1px lines at 1080p
-		});
+		DrawHeadingLines([a_text, a_icon] { DrawHeadingLine(a_text, a_icon); }, !a_subtitle.empty(), [a_subtitle] { DrawRunSubtitle(a_subtitle); });
+	}
+
+	bool BeginHeadingDropdown(const char* a_id, HeadingIcon a_icon, const char* a_text, const char* a_subtitle, float a_rowsWidth)
+	{
+		return BeginHeadingDropdownWith(a_id, a_icon, a_text, a_rowsWidth, a_subtitle && *a_subtitle, [a_subtitle] { DrawPlainSubtitle(a_subtitle); });
+	}
+
+	bool BeginHeadingDropdown(const char* a_id, HeadingIcon a_icon, const char* a_text, std::span<const SubtitleRun> a_subtitle, float a_rowsWidth)
+	{
+		return BeginHeadingDropdownWith(a_id, a_icon, a_text, a_rowsWidth, !a_subtitle.empty(), [a_subtitle] { DrawRunSubtitle(a_subtitle); });
+	}
+
+	void EndHeadingDropdown(bool a_open)
+	{
+		if (a_open) {
+			DrawSkinScrollbar(UpdateScrollbarFade(g_comboFadeId));
+			ImGui::EndCombo();
+		}
 	}
 
 	void HeadingRunText(std::span<const SubtitleRun> a_title)

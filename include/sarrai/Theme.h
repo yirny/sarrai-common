@@ -568,7 +568,8 @@ namespace Theme
 	// clicked, having toggled `*ticked`. `checkbox` makes it a row of a multi-choice dropdown:
 	// Vanilla and Nordic draw the game's checkbox at the row's start (Modern, or a missing
 	// texture, a check mark at its right end while ticked). Nordic marks a ticked row with the
-	// select arrow left of all that. DropdownRowWidth is the width it needs for `label`.
+	// select arrow left of all that, except beside the game's checkbox. DropdownRowWidth is the
+	// width it needs for `label`.
 	// Contract: in the popup; the label is shown as is and is the row's ImGui ID.
 	bool  DropdownRow(const char* label, bool* ticked, bool checkbox);
 	float DropdownRowWidth(const char* label, bool checkbox);

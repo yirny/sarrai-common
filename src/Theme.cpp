@@ -2794,8 +2794,7 @@ namespace
 
 	// The marks of `a_layout` at the right end `a_right` of an outfit row's name line (its x, and
 	// the line's middle): the star and the form mark, dressed for the current outfit, bare for
-	// the Default worn not now, in `a_color`; the dot in the palette's good or caution colour, or
-	// in `a_color` when off.
+	// the Default worn not now, in `a_color`; the dot in the palette's good or caution colour.
 	void DrawOutfitMarks(ImDrawList* a_draw, ImVec2 a_right, const Theme::OutfitMarks& a_marks, const OutfitMarkLayout& a_layout, ImU32 a_color, float a_thick)
 	{
 		std::size_t next = 0;
@@ -2810,9 +2809,7 @@ namespace
 			(a_marks.current ? DrawDressedFormIcon : DrawDressFormIcon)(a_draw, frame(), a_color, a_thick);
 		}
 		if (a_marks.dot != Theme::MarkDot::kNone) {
-			const ImU32 color = a_marks.dot == Theme::MarkDot::kGood    ? ImGui::GetColorU32(PaletteColor(g_palette.good)) :
-			                    a_marks.dot == Theme::MarkDot::kCaution ? ImGui::GetColorU32(PaletteColor(g_palette.caution)) :
-			                                                              a_color;
+			const ImU32 color = ImGui::GetColorU32(PaletteColor(a_marks.dot == Theme::MarkDot::kGood ? g_palette.good : g_palette.caution));
 			a_draw->AddCircleFilled(frame().At(0.5f, 0.5f), kMarkDotSide * 0.5f * g_scale, color);
 		}
 	}

@@ -582,7 +582,7 @@ namespace Theme
 	// Default too), else a bare form for their Default (`Default Outfit`); a star for one
 	// chosen for a situation (`situations` is its tooltip, `For Town, Warm`; null for none); a
 	// filled dot nearest the name, 7px across in a 21px square that takes the mouse too, in the
-	// palette's good or caution colour or the marks' grey (`dot`; `dotTooltip` is its tooltip,
+	// palette's good or caution colour (`dot`; `dotTooltip` is its tooltip,
 	// null for none). `trailing` (null for none) is a text drawn there in the text colour in
 	// place of the marks, its right end where theirs would be; with `trailingDim`, in the marks' grey.
 	// `rowTooltip` (null for none) shows while the mouse is over the row but over none of its marks.
@@ -592,7 +592,6 @@ namespace Theme
 		kNone,
 		kGood,
 		kCaution,
-		kOff,
 	};
 	struct OutfitMarks
 	{

@@ -40,8 +40,10 @@ namespace Theme
 		std::uint32_t hover = 0x4B4E4FFF;        // a hovered row
 		std::uint32_t selected = 0x2A2D2EFF;     // a selected row, the selected tab, a narrowing field's fill
 		std::uint32_t stripe = 0x00000020;       // every second outfit row, laid over it
-		std::uint32_t error = 0xFF6666FF;        // error text and fields
+		std::uint32_t error = 0xDF5D5DFF;        // error text and fields
 		std::uint32_t positive = 0xB7DA7BFF;     // a condition that is met now
+		std::uint32_t good = 0x57BE66FF;         // a mark that everything is in place
+		std::uint32_t caution = 0xD0BC35FF;      // a mark that part of it is missing
 	};
 
 	// A row icon's PNG: a white image, tinted as it is drawn. The key names it to TickRow,
@@ -579,17 +581,29 @@ namespace Theme
 	// wears now (`Current outfit`, and `Default Outfit` on a second line when it is their
 	// Default too), else a bare form for their Default (`Default Outfit`); a star for one
 	// chosen for a situation (`situations` is its tooltip, `For Town, Warm`; null for none); a
-	// warning mark in the error colour nearest the name (`warning` is its tooltip; null for none).
-	// `trailing` (null for none) is a text drawn there in the text colour in place of the marks,
-	// its right end where theirs would be; with `trailingDim`, in the marks' grey.
+	// filled dot nearest the name, 7px across in a 21px square that takes the mouse too, in the
+	// palette's good or caution colour (`dot`; `dotTooltip` is its tooltip,
+	// null for none). `trailing` (null for none) is a text drawn there in the text colour in
+	// place of the marks, its right end where theirs would be; with `trailingDim`, in the marks' grey.
+	// `rowTooltip` (null for none) shows while the mouse is over the row but over none of its marks.
+	// `alpha` fades the row, times the current alpha; its tooltips stay unfaded.
+	enum class MarkDot : std::uint8_t
+	{
+		kNone,
+		kGood,
+		kCaution,
+	};
 	struct OutfitMarks
 	{
 		bool        current = false;
 		bool        defaultOutfit = false;  // the actor's Default holds it
 		const char* situations = nullptr;
-		const char* warning = nullptr;
+		MarkDot     dot = MarkDot::kNone;
+		const char* dotTooltip = nullptr;
 		const char* trailing = nullptr;
 		bool        trailingDim = false;
+		const char* rowTooltip = nullptr;
+		float       alpha = 1.0f;
 	};
 
 	// A row with the outfit's name, ending in an ellipsis short of `marks`, after its `icon`

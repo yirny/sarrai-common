@@ -3234,30 +3234,29 @@ namespace Theme
 			}
 		}
 
-		// The parts on one line, at the cursor; the last name's cut leaves whatever still does
-		// not fit to the window's clipping.
-		// Contract: in the font the line is laid out in, with ItemSpacing the gap below it.
-		void DrawRuns(std::span<const SubtitleRun> a_runs, const RunLook& a_look)
+		// The width of the parts on one line, their icons included.
+		// Contract: in the font the line is laid out in.
+		float RunsWidth(std::span<const SubtitleRun> a_runs, const RunLook& a_look)
 		{
 			float total = 0.0f;
 			for (const auto& run : a_runs) {
 				total += RunIconRoom(run, a_look) + ImGui::CalcTextSize(run.text).x;
 			}
-			const float avail = ImGui::GetContentRegionAvail().x;
-			if (g_skin == Skin::kNordic && !a_look.bodyLine) {
-				CentreOnLine(total);
-			}
-			const ImVec2 topLeft = ImGui::GetCursorScreenPos();
-			const float  lineHeight = ImGui::GetTextLineHeight();
-			ImGui::Dummy(ImVec2(a_look.bodyLine ? total : (std::min)(total, avail), lineHeight));
+			return total;
+		}
 
-			auto*        draw = ImGui::GetWindowDrawList();
+		// The parts drawn from `a_topLeft`, `a_total` (RunsWidth) wide, the names cut, the first
+		// first, so they end within `a_avail`; the last name's cut leaves whatever still does not
+		// fit to the window's clipping. Lays out nothing.
+		// Contract: in the font the line is laid out in.
+		void DrawRunsAt(ImDrawList* a_draw, std::span<const SubtitleRun> a_runs, const RunLook& a_look, ImVec2 a_topLeft, float a_total, float a_avail)
+		{
 			const ImVec4 emphasis = a_look.namesPlain ? ImGui::ColorConvertU32ToFloat4(a_look.plain) : EmphasisColor(false);  // the names' colour
-			float        over = (std::max)(0.0f, total - avail);
-			float        x = topLeft.x;
+			float        over = (std::max)(0.0f, a_total - a_avail);
+			float        x = a_topLeft.x;
 			for (const auto& run : a_runs) {
 				const bool named = run.icon != HeadingIcon::kNone || !run.rowIconKey.empty();
-				DrawRunIcon(draw, run, x, topLeft.y, a_look, ImGui::GetColorU32(emphasis));
+				DrawRunIcon(a_draw, run, x, a_topLeft.y, a_look, ImGui::GetColorU32(emphasis));
 				x += RunIconRoom(run, a_look);
 
 				const ImVec2 size = ImGui::CalcTextSize(run.text);
@@ -3267,13 +3266,27 @@ namespace Theme
 				over -= cut;
 				if (cut > 0.0f) {
 					ImGui::PushStyleColor(ImGuiCol_Text, name);  // RenderTextEllipsis draws in the text colour
-					ImGui::RenderTextEllipsis(draw, ImVec2(x, topLeft.y), ImVec2(right, topLeft.y + size.y), right, run.text, nullptr, &size);
+					ImGui::RenderTextEllipsis(a_draw, ImVec2(x, a_topLeft.y), ImVec2(right, a_topLeft.y + size.y), right, run.text, nullptr, &size);
 					ImGui::PopStyleColor();
 				} else {
-					draw->AddText(ImVec2(x, topLeft.y), named ? ImGui::GetColorU32(name) : a_look.plain, run.text);
+					a_draw->AddText(ImVec2(x, a_topLeft.y), named ? ImGui::GetColorU32(name) : a_look.plain, run.text);
 				}
 				x = right;
 			}
+		}
+
+		// The parts on one line, at the cursor (DrawRunsAt).
+		// Contract: in the font the line is laid out in, with ItemSpacing the gap below it.
+		void DrawRuns(std::span<const SubtitleRun> a_runs, const RunLook& a_look)
+		{
+			const float total = RunsWidth(a_runs, a_look);
+			const float avail = ImGui::GetContentRegionAvail().x;
+			if (g_skin == Skin::kNordic && !a_look.bodyLine) {
+				CentreOnLine(total);
+			}
+			const ImVec2 topLeft = ImGui::GetCursorScreenPos();
+			ImGui::Dummy(ImVec2(a_look.bodyLine ? total : (std::min)(total, avail), ImGui::GetTextLineHeight()));
+			DrawRunsAt(ImGui::GetWindowDrawList(), a_runs, a_look, topLeft, total, avail);
 		}
 
 		// A line icon's square on the heading's own line, and its lines.
@@ -3286,6 +3299,13 @@ namespace Theme
 		float HeadingLineIconThick()
 		{
 			return (std::max)(1.0f, kHeadingLineIconLineWidth * g_scale);
+		}
+
+		// How a heading's own line of runs is drawn (HeadingRunText, a heading dropdown's title).
+		// Contract: in the heading's font.
+		RunLook HeadingLineLook()
+		{
+			return { ImGui::GetColorU32(ImGuiCol_Text), HeadingLineIconSide(), HeadingLineIconThick(), false };
 		}
 
 		// A heading line of plain text after `a_icon` (if any), in the heading's font (DrawHeadingLines).
@@ -3306,18 +3326,22 @@ namespace Theme
 			ImGui::TextUnformatted(a_text);
 		}
 
-		// A heading dropdown's line (BeginHeadingDropdown): `a_icon` and `a_text` as
-		// DrawHeadingLine draws them, then the dropdown arrow, lit while hovered or `a_open`;
-		// the three are one button. Returns the line's rect; `a_pressed` gets its click.
+		// A heading dropdown's line (BeginHeadingDropdown): `a_icon` as DrawHeadingLine draws it,
+		// `a_title` as HeadingRunText draws its parts, names cut to keep the line in the window,
+		// then the dropdown arrow, lit while hovered or `a_open`; all one button. Returns the
+		// line's rect; `a_pressed` gets its click.
 		// Contract: in the heading's font.
-		ImRect DrawHeadingDropdownLine(const char* a_id, HeadingIcon a_icon, const char* a_text, bool a_open, bool& a_pressed)
+		ImRect DrawHeadingDropdownLine(const char* a_id, HeadingIcon a_icon, std::span<const SubtitleRun> a_title, bool a_open, bool& a_pressed)
 		{
-			const bool   hasIcon = a_icon != HeadingIcon::kNone;
-			const float  side = hasIcon ? HeadingLineIconSide() : 0.0f;
-			const float  gap = hasIcon ? kRowIconGap * g_scale : 0.0f;
-			const float  textWidth = ImGui::CalcTextSize(a_text).x;
-			const ImVec2 arrow = DropdownArrowSize();
-			const float  width = side + gap + textWidth + ImGui::GetStyle().ItemInnerSpacing.x + arrow.x;
+			const bool    hasIcon = a_icon != HeadingIcon::kNone;
+			const float   side = hasIcon ? HeadingLineIconSide() : 0.0f;
+			const float   gap = hasIcon ? kRowIconGap * g_scale : 0.0f;
+			const RunLook look = HeadingLineLook();
+			const float   titleWidth = RunsWidth(a_title, look);
+			const ImVec2  arrow = DropdownArrowSize();
+			const float   tail = ImGui::GetStyle().ItemInnerSpacing.x + arrow.x;
+			const float   titleRoom = (std::max)(0.0f, ImGui::GetContentRegionAvail().x - side - gap - tail);
+			const float   width = side + gap + (std::min)(titleWidth, titleRoom) + tail;
 			if (g_skin == Skin::kNordic) {
 				CentreOnLine(width);
 			}
@@ -3326,12 +3350,11 @@ namespace Theme
 			a_pressed = ImGui::InvisibleButton(a_id, ImVec2(width, bottomRight.y - topLeft.y), ImGuiButtonFlags_EnableNav);
 			const bool  lit = a_open || ImGui::IsItemHovered();
 			auto*       draw = ImGui::GetWindowDrawList();
-			const ImU32 colour = ImGui::GetColorU32(ImGuiCol_Text);
 			const float capsMiddle = topLeft.y + CapsMiddle();
 			if (hasIcon) {
-				DrawIconCentredOn(draw, a_icon, topLeft.x, capsMiddle, side, colour, HeadingLineIconThick());
+				DrawIconCentredOn(draw, a_icon, topLeft.x, capsMiddle, side, ImGui::GetColorU32(ImGuiCol_Text), HeadingLineIconThick());
 			}
-			draw->AddText(ImVec2(topLeft.x + side + gap, topLeft.y), colour, a_text);
+			DrawRunsAt(draw, a_title, look, ImVec2(topLeft.x + side + gap, topLeft.y), titleWidth, titleRoom);
 			DrawDropdownArrow(draw, ImVec2(bottomRight.x - arrow.x, capsMiddle - arrow.y * 0.5f), arrow, lit);
 			return ImRect(topLeft, bottomRight);
 		}
@@ -3346,19 +3369,21 @@ namespace Theme
 			const bool      ownFont = loaded.heading != nullptr;
 			const bool      nordic = g_skin == Skin::kNordic;
 			const bool      modern = g_skin == Skin::kModern;
-			constexpr float kModernSubtitleGapTrim = 4.0f;   // Modern: how much closer the subtitle sits under the heading than the item spacing (pixels at 1080p)
-			constexpr float kSquareSubtitleGapBelow = 2.0f;  // Vanilla and Nordic: extra room under the subtitle (pixels at 1080p)
+			constexpr float kSubtitleGapAbove = 2.0f;         // every skin: extra room between the heading and its subtitle (pixels at 1080p)
+			constexpr float kVanillaSubtitleGapBelow = 2.0f;  // Vanilla: extra room under the subtitle (pixels at 1080p)
+			constexpr float kNordicSubtitleGapBelow = 4.0f;   // Nordic: extra room between the subtitle and the rule (pixels at 1080p)
 
 			// The gap below an item comes from the item spacing in force while it is laid out:
 			// the wider gap follows only the last element (the rule in Nordic), with a little
-			// more after a subtitle in Vanilla and Nordic; Modern's subtitle sits close under the heading.
+			// more after a subtitle in Vanilla and Nordic, and a little more above a subtitle.
 			// Contract: every page's body opens with a LabelText, whose section gap
 			// completes the heading's gap; the heading leaves that much out.
 			const ImVec2 spacing = ImGui::GetStyle().ItemSpacing;
 			const ImVec2 wider = HeadingGapSpacing(false);
-			const ImVec2 aboveSubtitle(spacing.x, modern ? (std::max)(0.0f, spacing.y - kModernSubtitleGapTrim * g_scale) : spacing.y);
+			const ImVec2 aboveSubtitle(spacing.x, spacing.y + kSubtitleGapAbove * g_scale);
 			const ImVec2 afterLast = HeadingGapSpacing(nordic);
-			const ImVec2 belowSubtitle(afterLast.x, afterLast.y + (modern ? 0.0f : kSquareSubtitleGapBelow * g_scale));
+			const float  gapBelow = modern ? 0.0f : (nordic ? kNordicSubtitleGapBelow : kVanillaSubtitleGapBelow);
+			const ImVec2 belowSubtitle(afterLast.x, afterLast.y + gapBelow * g_scale);
 
 			if (ownFont) {
 				ImGui::PushFont(loaded.heading, files.heading.size);
@@ -3408,7 +3433,7 @@ namespace Theme
 		// ImGui::BeginCombo opens its own under the line, in Theme::BeginCombo's padding, field
 		// style and scroll bar fade.
 		template <class DrawSubtitle>
-		bool BeginHeadingDropdownWith(const char* a_id, HeadingIcon a_icon, const char* a_text, float a_rowsWidth, bool a_subtitled, DrawSubtitle&& a_drawSubtitle)
+		bool BeginHeadingDropdownWith(const char* a_id, HeadingIcon a_icon, std::span<const SubtitleRun> a_title, float a_rowsWidth, bool a_subtitled, DrawSubtitle&& a_drawSubtitle)
 		{
 			const ImGuiID id = ImGui::GetID(a_id);
 			const ImGuiID popup = ImHashStr("##ComboPopup", 0, id);  // ImGui::BeginCombo's name for its popup
@@ -3417,7 +3442,7 @@ namespace Theme
 			DrawHeadingLines(
 				[&] {
 					bool pressed = false;
-					line = DrawHeadingDropdownLine(a_id, a_icon, a_text, open, pressed);
+					line = DrawHeadingDropdownLine(a_id, a_icon, a_title, open, pressed);
 					if (pressed && !open) {
 						ImGui::OpenPopupEx(popup, ImGuiPopupFlags_None);
 						open = true;
@@ -3467,14 +3492,14 @@ namespace Theme
 		DrawHeadingLines([a_text, a_icon] { DrawHeadingLine(a_text, a_icon); }, !a_subtitle.empty(), [a_subtitle] { DrawRunSubtitle(a_subtitle); });
 	}
 
-	bool BeginHeadingDropdown(const char* a_id, HeadingIcon a_icon, const char* a_text, const char* a_subtitle, float a_rowsWidth)
+	bool BeginHeadingDropdown(const char* a_id, HeadingIcon a_icon, std::span<const SubtitleRun> a_title, const char* a_subtitle, float a_rowsWidth)
 	{
-		return BeginHeadingDropdownWith(a_id, a_icon, a_text, a_rowsWidth, a_subtitle && *a_subtitle, [a_subtitle] { DrawPlainSubtitle(a_subtitle); });
+		return BeginHeadingDropdownWith(a_id, a_icon, a_title, a_rowsWidth, a_subtitle && *a_subtitle, [a_subtitle] { DrawPlainSubtitle(a_subtitle); });
 	}
 
-	bool BeginHeadingDropdown(const char* a_id, HeadingIcon a_icon, const char* a_text, std::span<const SubtitleRun> a_subtitle, float a_rowsWidth)
+	bool BeginHeadingDropdown(const char* a_id, HeadingIcon a_icon, std::span<const SubtitleRun> a_title, std::span<const SubtitleRun> a_subtitle, float a_rowsWidth)
 	{
-		return BeginHeadingDropdownWith(a_id, a_icon, a_text, a_rowsWidth, !a_subtitle.empty(), [a_subtitle] { DrawRunSubtitle(a_subtitle); });
+		return BeginHeadingDropdownWith(a_id, a_icon, a_title, a_rowsWidth, !a_subtitle.empty(), [a_subtitle] { DrawRunSubtitle(a_subtitle); });
 	}
 
 	void EndHeadingDropdown(bool a_open)
@@ -3487,11 +3512,7 @@ namespace Theme
 
 	void HeadingRunText(std::span<const SubtitleRun> a_title)
 	{
-		DrawHeadingLines(
-			[a_title] {
-				DrawRuns(a_title, { ImGui::GetColorU32(ImGuiCol_Text), HeadingLineIconSide(), HeadingLineIconThick(), false });
-			},
-			false, [] {});
+		DrawHeadingLines([a_title] { DrawRuns(a_title, HeadingLineLook()); }, false, [] {});
 	}
 
 	void PopupTitle(const char* a_text)
@@ -4951,8 +4972,8 @@ namespace Theme
 
 	// Nordic's arrow column (not beside the game's box, which already shows the tick), then
 	// the checkbox at the row's start (Vanilla and Nordic, the game's box) or the check mark
-	// at its right end (Modern, or a missing texture), then the label.
-	bool DropdownRow(const char* a_label, bool* a_ticked, bool a_checkbox)
+	// at its right end (Modern, or a missing texture), then the icon and the label.
+	bool DropdownRow(const char* a_label, bool* a_ticked, bool a_checkbox, HeadingIcon a_icon)
 	{
 		constexpr float kCheckRatio = 0.25f;  // half the check mark's width, of the font size
 
@@ -4988,7 +5009,13 @@ namespace Theme
 		}
 		const ImU32  textColour = ImGui::GetColorU32(ticked ? ImGuiCol_CheckMark : ImGuiCol_Text);
 		const ImVec2 text = ImGui::CalcTextSize(a_label);
-		draw->AddText(ImVec2(x, midY - text.y * 0.5f), textColour, a_label);
+		const float  textTop = midY - text.y * 0.5f;
+		if (a_icon != HeadingIcon::kNone) {
+			const float side = kHeadingIconSide * g_scale;
+			DrawIconCentredOn(draw, a_icon, x, textTop + CapsMiddle(), side, textColour, (std::max)(1.0f, g_scale));  // 1px lines at 1080p
+			x += side + kRowIconGap * g_scale;
+		}
+		draw->AddText(ImVec2(x, textTop), textColour, a_label);
 		if (a_checkbox && ticked && !boxFirst) {
 			const float  right = bottomRight.x - style.FramePadding.x;
 			const float  mark = ImGui::GetFontSize() * kCheckRatio;
@@ -4998,10 +5025,13 @@ namespace Theme
 		return clicked;
 	}
 
-	float DropdownRowWidth(const char* a_label, bool a_checkbox)
+	float DropdownRowWidth(const char* a_label, bool a_checkbox, HeadingIcon a_icon)
 	{
 		const auto& style = ImGui::GetStyle();
 		float       width = ImGui::CalcTextSize(a_label).x + style.FramePadding.x * 2.0f;
+		if (a_icon != HeadingIcon::kNone) {
+			width += (kHeadingIconSide + kRowIconGap) * g_scale;
+		}
 		if (a_checkbox && HasGameCheckbox()) {
 			width += g_checkBox.size.x * g_scale + style.ItemInnerSpacing.x;
 		} else if (g_skin == Skin::kNordic) {

@@ -447,8 +447,9 @@ namespace Theme
 	void HeadingText(HeadingIcon icon, const char* text, const char* subtitle = nullptr);
 	void HeadingText(HeadingIcon icon, const char* text, std::span<const SubtitleRun> subtitle);
 
-	// HeadingText whose own line is a dropdown: `icon` and `text` as HeadingText draws them,
-	// then the skin's dropdown arrow, lit while hovered or open; the line is one button,
+	// HeadingText whose own line is a dropdown: `icon` as HeadingText draws it, `title`'s parts
+	// as HeadingRunText draws them (names cut to keep the line in the window), then the skin's
+	// dropdown arrow, lit while hovered or open; the line is one button,
 	// reached by keyboard navigation too. The subtitle and Nordic's rule follow as HeadingText
 	// draws them. Used like BeginCombo / EndCombo, always paired: fill the popup, which opens
 	// under the line as a dropdown's, only when BeginHeadingDropdown returned true (DropdownRow,
@@ -456,8 +457,8 @@ namespace Theme
 	// at least `rowsWidth` wide inside its padding (the widest DropdownRowWidth) and scrolls
 	// rather than leave the screen.
 	// Contract: the texts are shown as they are; `id` is the line's ImGui ID.
-	bool BeginHeadingDropdown(const char* id, HeadingIcon icon, const char* text, const char* subtitle, float rowsWidth);
-	bool BeginHeadingDropdown(const char* id, HeadingIcon icon, const char* text, std::span<const SubtitleRun> subtitle, float rowsWidth);
+	bool BeginHeadingDropdown(const char* id, HeadingIcon icon, std::span<const SubtitleRun> title, const char* subtitle, float rowsWidth);
+	bool BeginHeadingDropdown(const char* id, HeadingIcon icon, std::span<const SubtitleRun> title, std::span<const SubtitleRun> subtitle, float rowsWidth);
 	void EndHeadingDropdown(bool open);
 
 	// LabelText starting with `icon`, an 18px square in its grey, its drawing centred on the
@@ -570,11 +571,12 @@ namespace Theme
 	// clicked, having toggled `*ticked`. `checkbox` makes it a row of a multi-choice dropdown:
 	// Vanilla and Nordic draw the game's checkbox at the row's start (Modern, or a missing
 	// texture, a check mark at its right end while ticked). Nordic marks a ticked row with the
-	// select arrow left of all that, except beside the game's checkbox. DropdownRowWidth is the
-	// width it needs for `label`.
+	// select arrow left of all that, except beside the game's checkbox. With `icon`, an 18px
+	// square in the label's colour and 6px come before the label. DropdownRowWidth is the
+	// width it needs for `label` and `icon`.
 	// Contract: in the popup; the label is shown as is and is the row's ImGui ID.
-	bool  DropdownRow(const char* label, bool* ticked, bool checkbox);
-	float DropdownRowWidth(const char* label, bool checkbox);
+	bool  DropdownRow(const char* label, bool* ticked, bool checkbox, HeadingIcon icon = HeadingIcon::kNone);
+	float DropdownRowWidth(const char* label, bool checkbox, HeadingIcon icon = HeadingIcon::kNone);
 
 	// The marks at the right end of an outfit row's name line, in LabelText's grey, each
 	// with a tooltip while the mouse is over it: a dressed form for the outfit the actor

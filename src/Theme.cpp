@@ -2810,8 +2810,8 @@ namespace
 			(a_marks.current ? DrawDressedFormIcon : DrawDressFormIcon)(a_draw, frame(), a_color, a_thick);
 		}
 		if (a_marks.dot != Theme::MarkDot::kNone) {
-			const ImU32 color = a_marks.dot == Theme::MarkDot::kGood    ? PaletteColor(g_palette.good) :
-			                    a_marks.dot == Theme::MarkDot::kCaution ? PaletteColor(g_palette.caution) :
+			const ImU32 color = a_marks.dot == Theme::MarkDot::kGood    ? ImGui::GetColorU32(PaletteColor(g_palette.good)) :
+			                    a_marks.dot == Theme::MarkDot::kCaution ? ImGui::GetColorU32(PaletteColor(g_palette.caution)) :
 			                                                              a_color;
 			a_draw->AddCircleFilled(frame().At(0.5f, 0.5f), kMarkDotSide * 0.5f * g_scale, color);
 		}
@@ -5069,6 +5069,8 @@ namespace Theme
 		const float   textX = row.fillMin.x + RowTextInset(a_grip);
 		const float   textY = row.min.y + gap * 0.5f + kOutfitRowPadY * g_scale;
 		auto*         draw = ImGui::GetWindowDrawList();
+		// The row's look faded by `alpha`, popped before its tooltips so they stay unfaded.
+		ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * a_marks.alpha);
 		if (a_striped) {
 			draw->AddRectFilled(row.fillMin, row.fillMax, ImGui::GetColorU32(PaletteColor(g_palette.stripe)));
 		}
@@ -5126,13 +5128,21 @@ namespace Theme
 			ImGui::RenderTextEllipsis(draw, ImVec2(nameX, textY), ImVec2(nameRight, textY + nameSize.y), nameRight, a_name, nullptr, &nameSize);
 		}
 		ImGui::PopStyleColor();
+		ImGui::PopStyleVar();
+		bool overMark = false;
 		for (int i = 0; i < layout.count; ++i) {
 			const auto& mark = layout.marks[static_cast<std::size_t>(i)];
 			const float right = marksRight - mark.inset;
 			const float half = mark.side * 0.5f;
-			if (mark.tooltip && ImGui::IsMouseHoveringRect(ImVec2(right - mark.side, nameMidY - half), ImVec2(right, nameMidY + half))) {
-				Theme::Tooltip(mark.tooltip);
+			if (ImGui::IsMouseHoveringRect(ImVec2(right - mark.side, nameMidY - half), ImVec2(right, nameMidY + half))) {
+				overMark = true;
+				if (mark.tooltip) {
+					Theme::Tooltip(mark.tooltip);
+				}
 			}
+		}
+		if (a_marks.rowTooltip && row.hovered && !overMark) {
+			Theme::Tooltip(a_marks.rowTooltip);
 		}
 		return row.pressed;
 	}

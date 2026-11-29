@@ -585,6 +585,8 @@ namespace Theme
 	// palette's good or caution colour or the marks' grey (`dot`; `dotTooltip` is its tooltip,
 	// null for none). `trailing` (null for none) is a text drawn there in the text colour in
 	// place of the marks, its right end where theirs would be; with `trailingDim`, in the marks' grey.
+	// `rowTooltip` (null for none) shows while the mouse is over the row but over none of its marks.
+	// `alpha` fades the row, times the current alpha; its tooltips stay unfaded.
 	enum class MarkDot : std::uint8_t
 	{
 		kNone,
@@ -601,6 +603,8 @@ namespace Theme
 		const char* dotTooltip = nullptr;
 		const char* trailing = nullptr;
 		bool        trailingDim = false;
+		const char* rowTooltip = nullptr;
+		float       alpha = 1.0f;
 	};
 
 	// A row with the outfit's name, ending in an ellipsis short of `marks`, after its `icon`

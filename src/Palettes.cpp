@@ -83,7 +83,7 @@ namespace
 		const wchar_t*                  comment;
 		const wchar_t*                  squareComment = nullptr;
 	};
-	constexpr std::array<PaletteKey, 13> kPaletteKeys{ {
+	constexpr std::array<PaletteKey, 15> kPaletteKeys{ {
 		{ L"Window", &Theme::Palette::window, kAllSkins, L"The window." },
 		{ L"Surface", &Theme::Palette::surface, kAllSkins, L"Popups, dropdown lists and tooltips." },
 		{ L"Text", &Theme::Palette::text, kAllSkins, L"Text, and faint, the fills of fields, buttons and the scroll bar.",
@@ -103,6 +103,8 @@ namespace
 		{ L"Stripe", &Theme::Palette::stripe, kAllSkins, L"Every second outfit row, laid over it." },
 		{ L"Error", &Theme::Palette::error, kAllSkins, L"Error text and fields." },
 		{ L"Positive", &Theme::Palette::positive, kAllSkins, L"A condition that is met now." },
+		{ L"Good", &Theme::Palette::good, kAllSkins, L"A mark that everything is in place." },
+		{ L"Caution", &Theme::Palette::caution, kAllSkins, L"A mark that part of it is missing." },
 	} };
 
 	// A palette every plugin ships (WriteMissingPalettes).
@@ -128,7 +130,7 @@ namespace
 		.hover = 0xFFFFFF40,
 		.selected = 0xFFFFFF46,
 		.stripe = 0xFFFFFF10,
-		.error = 0xFF6666FF,
+		.error = 0xDF5D5DFF,
 		.positive = 0xB7DA7BFF,
 	};
 	constexpr Theme::Palette kNordicColours{
@@ -141,7 +143,7 @@ namespace
 		.rule = 0xC8C8C85A,
 		.hover = 0xE5E5E565,
 		.stripe = 0xFFFFFF10,
-		.error = 0xFF6666FF,
+		.error = 0xDF5D5DFF,
 		.positive = 0xB7DA7BFF,
 	};
 	constexpr Theme::Palette kEdgeColours{
@@ -156,7 +158,7 @@ namespace
 		.hover = 0x423F35FF,
 		.selected = 0x3C3931FF,
 		.stripe = 0x00000020,
-		.error = 0xFF6666FF,
+		.error = 0xDF5D5DFF,
 		.positive = 0xB7DA7BFF,
 	};
 

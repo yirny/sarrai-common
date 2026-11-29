@@ -124,6 +124,10 @@ namespace
 	constexpr float kVanillaButtonMargin = 2.0f;
 	// Room between an outfit row's marks, and between them and the name (pixels at 1080p).
 	constexpr float kOutfitMarkGap = 6.0f;
+	// An outfit row's dot mark: the dot across, and the square it sits in, the clear room on
+	// either side of it included, which takes the mouse too (pixels at 1080p).
+	constexpr float kMarkDotSide = 7.0f;
+	constexpr float kMarkDotRoom = kMarkDotSide + 7.0f * 2.0f;
 	// The dice mark's left and right corners, in from its square's sides (of the side).
 	constexpr float kDiceInset = 0.14f;
 	// A situation heading's star and die: their square, short of the name's line height (pixels
@@ -2742,52 +2746,75 @@ namespace
 		return a_marks.defaultOutfit ? g_currentAndDefault.c_str() : g_texts.currentOutfit;
 	}
 
-	// The tooltips of an outfit row's marks (Theme::OutfitMarks) from the right, as
-	// DrawOutfitMarks draws them: the star's, the form mark's (HasFormMark), the warning's.
-	// Returns how many there are.
-	int OutfitMarkTooltips(const Theme::OutfitMarks& a_marks, std::array<const char*, 3>& a_tooltips)
+	// One mark of an outfit row's name line: its square, centred on the line, `inset` in from
+	// the line's right end to the square's right side, and its tooltip (null for none).
+	struct OutfitMark
 	{
-		int count = 0;
+		float       inset = 0.0f;
+		float       side = 0.0f;
+		const char* tooltip = nullptr;
+	};
+
+	// Where an outfit row's marks (Theme::OutfitMarks) sit, from the right end of its name line:
+	// the star of an outfit chosen for a situation, then the form mark (HasFormMark), each a
+	// square of the text height and kOutfitMarkGap after it; then the dot's square
+	// (kMarkDotRoom), whose own room is its gap on either side, so the gap before it is dropped.
+	struct OutfitMarkLayout
+	{
+		std::array<OutfitMark, 3> marks{};  // from the right
+		int                       count = 0;
+		float                     width = 0.0f;  // all the marks take at the line's right end, the gap to the name included
+	};
+
+	OutfitMarkLayout LayOutOutfitMarks(const Theme::OutfitMarks& a_marks)
+	{
+		const float      side = ImGui::GetTextLineHeight();
+		const float      gap = kOutfitMarkGap * g_scale;
+		OutfitMarkLayout layout;
+		const auto       add = [&layout](float a_side, const char* a_tooltip) {
+			layout.marks[static_cast<std::size_t>(layout.count++)] = OutfitMark{ layout.width, a_side, a_tooltip };
+			layout.width += a_side;
+		};
 		if (a_marks.situations) {
-			a_tooltips[count++] = a_marks.situations;
+			add(side, a_marks.situations);
+			layout.width += gap;
 		}
 		if (HasFormMark(a_marks)) {
-			a_tooltips[count++] = FormMarkTooltip(a_marks);
+			add(side, FormMarkTooltip(a_marks));
+			layout.width += gap;
 		}
-		if (a_marks.warning) {
-			a_tooltips[count++] = a_marks.warning;
-		}
-		return count;
-	}
-
-	// The marks at the right end of an outfit row's name line (Theme::OutfitMarks), each a
-	// square of the text height, from the right: the star of an outfit chosen for a
-	// situation, then the form mark (HasFormMark), dressed for the current outfit, bare for
-	// the Default worn not now, in `a_color`; then the warning in the error colour.
-	void DrawOutfitMarks(ImDrawList* a_draw, ImVec2 a_right, const Theme::OutfitMarks& a_marks, ImU32 a_color, float a_thick)
-	{
-		const float side = ImGui::GetTextLineHeight();
-		float       x = a_right.x;
-		const auto  draw = [&](bool a_on, void (*a_icon)(ImDrawList*, const IconFrame&, ImU32, float), ImU32 a_iconColor) {
-			if (!a_on) {
-				return;
+		if (a_marks.dot != Theme::MarkDot::kNone) {
+			if (layout.count > 0) {
+				layout.width -= gap;
 			}
-			x -= side;
-			a_icon(a_draw, IconFrame{ ImVec2(x, a_right.y - side * 0.5f), side }, a_iconColor, a_thick);
-			x -= kOutfitMarkGap * g_scale;
-		};
-		draw(a_marks.situations != nullptr, DrawStarIcon, a_color);
-		draw(a_marks.current, DrawDressedFormIcon, a_color);
-		draw(!a_marks.current && a_marks.defaultOutfit, DrawDressFormIcon, a_color);
-		draw(a_marks.warning != nullptr, DrawWarningIcon, ErrorRed());
+			add(kMarkDotRoom * g_scale, a_marks.dotTooltip);
+		}
+		return layout;
 	}
 
-	// The width the marks take at the row's right end, the gap to the name included.
-	float OutfitMarksWidth(const Theme::OutfitMarks& a_marks)
+	// The marks of `a_layout` at the right end `a_right` of an outfit row's name line (its x, and
+	// the line's middle): the star and the form mark, dressed for the current outfit, bare for
+	// the Default worn not now, in `a_color`; the dot in the palette's good or caution colour, or
+	// in `a_color` when off.
+	void DrawOutfitMarks(ImDrawList* a_draw, ImVec2 a_right, const Theme::OutfitMarks& a_marks, const OutfitMarkLayout& a_layout, ImU32 a_color, float a_thick)
 	{
-		std::array<const char*, 3> tooltips{};
-		const int                  count = OutfitMarkTooltips(a_marks, tooltips);
-		return count == 0 ? 0.0f : static_cast<float>(count) * ImGui::GetTextLineHeight() + static_cast<float>(count) * kOutfitMarkGap * g_scale;
+		std::size_t next = 0;
+		const auto  frame = [&]() {
+			const auto& mark = a_layout.marks[next++];
+			return IconFrame{ ImVec2(a_right.x - mark.inset - mark.side, a_right.y - mark.side * 0.5f), mark.side };
+		};
+		if (a_marks.situations) {
+			DrawStarIcon(a_draw, frame(), a_color, a_thick);
+		}
+		if (HasFormMark(a_marks)) {
+			(a_marks.current ? DrawDressedFormIcon : DrawDressFormIcon)(a_draw, frame(), a_color, a_thick);
+		}
+		if (a_marks.dot != Theme::MarkDot::kNone) {
+			const ImU32 color = a_marks.dot == Theme::MarkDot::kGood    ? PaletteColor(g_palette.good) :
+			                    a_marks.dot == Theme::MarkDot::kCaution ? PaletteColor(g_palette.caution) :
+			                                                              a_color;
+			a_draw->AddCircleFilled(frame().At(0.5f, 0.5f), kMarkDotSide * 0.5f * g_scale, color);
+		}
 	}
 
 	// The texture of an outfit's icon: its key's, else the default key's (g_defaultIconKey);
@@ -5079,16 +5106,16 @@ namespace Theme
 		// The marks, right of the name on its line, in LabelText's grey, or the trailing text in
 		// their place (in that grey too when dimmed); the name is cut short of them. Each mark names itself in a tooltip while
 		// the mouse is over it.
-		const float side = ImGui::GetTextLineHeight();
-		const float marksRight = row.fillMax.x - ImGui::GetStyle().FramePadding.x;
-		float       nameRight = marksRight;
+		const float            marksRight = row.fillMax.x - ImGui::GetStyle().FramePadding.x;
+		const OutfitMarkLayout layout = a_marks.trailing ? OutfitMarkLayout{} : LayOutOutfitMarks(a_marks);
+		float                  nameRight = marksRight;
 		if (a_marks.trailing) {
 			const float width = ImGui::CalcTextSize(a_marks.trailing).x;
 			draw->AddText(ImVec2(marksRight - width, textY), ImGui::GetColorU32(a_marks.trailingDim ? ImGuiCol_TextDisabled : ImGuiCol_Text), a_marks.trailing);
 			nameRight -= width + kOutfitMarkGap * g_scale;
 		} else {
-			DrawOutfitMarks(draw, ImVec2(marksRight, textY + side * 0.5f), a_marks, ImGui::GetColorU32(ImGuiCol_TextDisabled), (std::max)(1.0f, kMarkLineWidth * g_scale));
-			nameRight -= OutfitMarksWidth(a_marks);
+			DrawOutfitMarks(draw, ImVec2(marksRight, nameMidY), a_marks, layout, ImGui::GetColorU32(ImGuiCol_TextDisabled), (std::max)(1.0f, kMarkLineWidth * g_scale));
+			nameRight -= layout.width;
 		}
 		const float  nameX = textX + DrawOutfitIcon(draw, textX, nameMidY, a_icon);
 		const ImVec2 nameSize = ImGui::CalcTextSize(a_name);
@@ -5099,12 +5126,12 @@ namespace Theme
 			ImGui::RenderTextEllipsis(draw, ImVec2(nameX, textY), ImVec2(nameRight, textY + nameSize.y), nameRight, a_name, nullptr, &nameSize);
 		}
 		ImGui::PopStyleColor();
-		std::array<const char*, 3> tooltips{};
-		const int                  marks = a_marks.trailing ? 0 : OutfitMarkTooltips(a_marks, tooltips);
-		for (int i = 0; i < marks; ++i) {
-			const float right = marksRight - static_cast<float>(i) * (side + kOutfitMarkGap * g_scale);
-			if (ImGui::IsMouseHoveringRect(ImVec2(right - side, textY), ImVec2(right, textY + side))) {
-				Theme::Tooltip(tooltips[static_cast<std::size_t>(i)]);
+		for (int i = 0; i < layout.count; ++i) {
+			const auto& mark = layout.marks[static_cast<std::size_t>(i)];
+			const float right = marksRight - mark.inset;
+			const float half = mark.side * 0.5f;
+			if (mark.tooltip && ImGui::IsMouseHoveringRect(ImVec2(right - mark.side, nameMidY - half), ImVec2(right, nameMidY + half))) {
+				Theme::Tooltip(mark.tooltip);
 			}
 		}
 		return row.pressed;

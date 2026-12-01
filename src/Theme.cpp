@@ -3537,6 +3537,21 @@ namespace Theme
 		return BeginHeadingDropdownWith(a_id, a_icon, a_title, a_rowsWidth, !a_subtitle.empty(), [a_subtitle] { DrawRunSubtitle(a_subtitle); });
 	}
 
+	bool BeginHeadingDropdown(const char* a_id, HeadingIcon a_icon, std::span<const SubtitleRun> a_title, std::span<const SubtitleRun> a_subtitle,
+		std::span<const SubtitleRun> a_secondLine, float a_rowsWidth)
+	{
+		// The gap below an item is the item spacing in force as it is laid out: the first line
+		// takes the style's own, read before the heading pushes its gaps, and the second keeps
+		// the heading's gap below the subtitle (DrawHeadingLines).
+		const ImVec2 spacing = ImGui::GetStyle().ItemSpacing;
+		return BeginHeadingDropdownWith(a_id, a_icon, a_title, a_rowsWidth, true, [a_subtitle, a_secondLine, spacing] {
+			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
+			DrawRunSubtitle(a_subtitle);
+			ImGui::PopStyleVar();
+			DrawRunSubtitle(a_secondLine);
+		});
+	}
+
 	void EndHeadingDropdown(bool a_open)
 	{
 		if (a_open) {

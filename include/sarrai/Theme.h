@@ -460,6 +460,11 @@ namespace Theme
 	// Contract: the texts are shown as they are; `id` is the line's ImGui ID.
 	bool BeginHeadingDropdown(const char* id, HeadingIcon icon, std::span<const SubtitleRun> title, const char* subtitle, float rowsWidth);
 	bool BeginHeadingDropdown(const char* id, HeadingIcon icon, std::span<const SubtitleRun> title, std::span<const SubtitleRun> subtitle, float rowsWidth);
+	// BeginHeadingDropdown whose subtitle is two lines, `secondLine` under `subtitle`, each laid
+	// out as the one-line subtitle is. Both always take their room: an empty one is a blank
+	// line, so what is under the heading stays where it is as a line comes and goes.
+	bool BeginHeadingDropdown(const char* id, HeadingIcon icon, std::span<const SubtitleRun> title, std::span<const SubtitleRun> subtitle, std::span<const SubtitleRun> secondLine,
+		float rowsWidth);
 	void EndHeadingDropdown(bool open);
 
 	// LabelText starting with `icon`, an 18px square in its grey, its drawing centred on the

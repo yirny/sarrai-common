@@ -375,7 +375,8 @@ namespace Theme
 		kPalette,      // the Appearance tab's palette
 		kLightning,    // a lightning bolt, filled
 		kHammer,       // a smith's hammer, filled
-		kPeople        // the Groups tab's two people, one behind the other
+		kPeople,       // the Groups tab's two people, one behind the other
+		kLayers        // a layer outfit's badge, two diamonds one over the other, outlined
 	};
 
 	// A part of HeadingText's run subtitle or of HeadingRunText's line. With `icon` (a square as LabelText draws it) or

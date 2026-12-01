@@ -1003,7 +1003,8 @@ namespace
 	// and returns its alpha. The bar is asked for by a wheel turn over the window, the mouse over
 	// the bar or a drag of its thumb; once shown it stays while the mouse is in the window and
 	// hides kScrollbarHideDelay after the mouse left, or at once when the window stops scrolling.
-	// A window appearing starts hidden.
+	// The window counts as under the mouse over a child of it too (a list in a scroll area), as
+	// ImGui hands the wheel on from a child that does not scroll. A window appearing starts hidden.
 	// Contract: inside the window, before its End; render thread. Modern's bar, ImGui's own,
 	// takes the alpha at the window's next Begin (PushScrollbarColors), a frame later.
 	float UpdateScrollbarFade(ImGuiID a_id)
@@ -1015,7 +1016,8 @@ namespace
 			fade = {};
 		}
 		const double now = ImGui::GetTime();
-		const bool   hovered = g.HoveredWindow == window;          // the mouse in the window, nothing over it
+		// The mouse in the window or a child of it, no popup or other window over it.
+		const bool hovered = g.HoveredWindow && ImGui::IsWindowChildOf(g.HoveredWindow, window, false);
 		if (!window->ScrollbarY || window->ScrollMax.y <= 0.0f) {  // a bar kept while nothing scrolls (BeginScrollArea) stays hidden
 			fade.shown = false;
 		} else if ((hovered && (g.IO.MouseWheel != 0.0f || ImGui::GetWindowScrollbarRect(window, ImGuiAxis_Y).Contains(g.IO.MousePos))) ||
@@ -2384,6 +2386,30 @@ namespace
 		}
 	}
 
+	// Two diamonds, one over the other, in the layer badge's proportions (DrawIconBadge): the front
+	// one whole, of the one behind what the front one leaves in view, its lower half and its upper
+	// edges' ends up to where they pass under the front one's lower edges.
+	void DrawLayersIcon(ImDrawList* a_draw, const IconFrame& a_frame, ImU32 a_color, float a_thick)
+	{
+		constexpr float kHalfWidth = 0.38f;                  // a diamond's tips from its centre, of the side
+		constexpr float kHalfHeight = kHalfWidth * 0.6665f;  // the badge's diamond: 155.3 up to 233 across
+		constexpr float kGap = kHalfWidth * 0.5352f;         // the centres apart: 124.69 to 233 in the badge
+		constexpr float kFront = 0.5f - kGap * 0.5f;         // the centres, the pair about the frame's middle
+		constexpr float kBack = 0.5f + kGap * 0.5f;
+		constexpr float kLeft = 0.5f - kHalfWidth;
+		constexpr float kRight = 0.5f + kHalfWidth;
+		// The edges are parallel, so the back one's upper edges pass under the front one's lower
+		// edges halfway between the centres, the frame's middle.
+		constexpr float kHiddenX = kHalfWidth * (kGap * 0.5f) / kHalfHeight;
+
+		const std::array<ImVec2, 4> front{ a_frame.Pixel(kLeft, kFront), a_frame.Pixel(0.5f, kFront - kHalfHeight), a_frame.Pixel(kRight, kFront),
+			a_frame.Pixel(0.5f, kFront + kHalfHeight) };
+		a_draw->AddPolyline(front.data(), static_cast<int>(front.size()), a_color, ImDrawFlags_Closed, a_thick);
+		const std::array<ImVec2, 5> back{ a_frame.Pixel(kLeft + kHiddenX, 0.5f), a_frame.Pixel(kLeft, kBack), a_frame.Pixel(0.5f, kBack + kHalfHeight),
+			a_frame.Pixel(kRight, kBack), a_frame.Pixel(kRight - kHiddenX, 0.5f) };
+		a_draw->AddPolyline(back.data(), static_cast<int>(back.size()), a_color, ImDrawFlags_None, a_thick);
+	}
+
 	// After "Wardrobe" by Magnific on Flaticon (Premium licence).
 	// A wardrobe: a cornice of two arches, the upper one running out past the body, over two
 	// doors with upright handles either side of the seam, a drawer under a shelf, on two short
@@ -2473,6 +2499,8 @@ namespace
 			return DrawHammerIcon;
 		case Theme::HeadingIcon::kPeople:
 			return DrawPeopleIcon;
+		case Theme::HeadingIcon::kLayers:
+			return DrawLayersIcon;
 		case Theme::HeadingIcon::kNone:
 			break;
 		}
@@ -2500,6 +2528,7 @@ namespace
 		case Theme::HeadingIcon::kPalette:    // the board, round about the frame's middle
 		case Theme::HeadingIcon::kLightning:  // the top 0.06 to the tip 0.94
 		case Theme::HeadingIcon::kHammer:     // the head's corner 0.11 to the handle's 0.89
+		case Theme::HeadingIcon::kLayers:     // the pair about the frame's middle
 		case Theme::HeadingIcon::kNone:
 			break;
 		}

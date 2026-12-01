@@ -382,7 +382,8 @@ namespace Theme
 	// A part of HeadingText's run subtitle or of HeadingRunText's line. With `icon` (a square as LabelText draws it) or
 	// `rowIconKey` (an IconFile's key: in a subtitle sized and centred as `icon`, on HeadingRunText's line
 	// as OutfitRow draws it) and 6px before it, the text is
-	// a name, it and its icon in the palette's emphasis at 0.85; without either it is greyed text.
+	// a name, it and its icon in the palette's emphasis at 0.85; without either it is greyed text,
+	// unless `isName` makes it a name with no icon.
 	struct SubtitleRun
 	{
 		const char*      text;
@@ -391,6 +392,7 @@ namespace Theme
 		bool             badge = false;          // with `rowIconKey`: RowIcon::badge over it
 		std::uint32_t    rgb = 0;                // a name's text in this colour, 0xRRGGBB, in place of the emphasis; 0 for that
 		const char*      iconTooltip = nullptr;  // with `rowIconKey`: RowIcon::tooltip over its icon
+		bool             isName = false;         // a name though it has no icon
 	};
 
 	// HeadingText whose subtitle is `subtitle`'s parts in order, on one line: names that do not

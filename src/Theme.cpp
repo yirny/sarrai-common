@@ -3235,6 +3235,12 @@ namespace Theme
 			bool  namesPlain = false;  // the names and their icons in `plain` too, not the emphasis (RunText's `plainNames`)
 		};
 
+		// Whether a part is a name: it has an icon, or says so (SubtitleRun::isName).
+		bool IsName(const SubtitleRun& a_run)
+		{
+			return a_run.icon != HeadingIcon::kNone || !a_run.rowIconKey.empty() || a_run.isName;
+		}
+
 		// The room a part's icon takes before its text, the gap included; a row icon's 0 when
 		// even the default icon's PNG is missing (OutfitIconRoom).
 		float RunIconRoom(const SubtitleRun& a_run, const RunLook& a_look)
@@ -3290,7 +3296,7 @@ namespace Theme
 			float        over = (std::max)(0.0f, a_total - a_avail);
 			float        x = a_topLeft.x;
 			for (const auto& run : a_runs) {
-				const bool named = run.icon != HeadingIcon::kNone || !run.rowIconKey.empty();
+				const bool named = IsName(run);
 				DrawRunIcon(a_draw, run, x, a_topLeft.y, a_look, ImGui::GetColorU32(emphasis));
 				x += RunIconRoom(run, a_look);
 
@@ -3659,7 +3665,7 @@ namespace Theme
 		for (std::size_t i = 0; i < a_parts.size(); ++i) {
 			const auto&            part = a_parts[i];
 			const std::string_view text = part.text;
-			if (part.icon != HeadingIcon::kNone || !part.rowIconKey.empty()) {
+			if (IsName(part)) {
 				const float room = RunIconRoom(part, look);
 				pieces.push_back({ i, text, room, room + ImGui::CalcTextSize(text.data(), text.data() + text.size()).x, false });
 				continue;
@@ -3710,7 +3716,7 @@ namespace Theme
 		const float right = origin.x + wrap;
 		layOut([&](const Piece& a_piece, float a_x, int a_line) {
 			const auto&  part = a_parts[a_piece.part];
-			const bool   named = part.icon != HeadingIcon::kNone || !part.rowIconKey.empty();
+			const bool   named = IsName(part);
 			const ImVec2 at(origin.x + a_x, origin.y + static_cast<float>(a_line) * lineHeight);
 			if (named) {
 				DrawRunIcon(draw, part, at.x, at.y, look, emphasis);

@@ -2024,6 +2024,11 @@ namespace
 		if (a_style.previewIsHint) {
 			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 		}
+		// Contract: ImGui's preview block restores the cursor but not the previous line's size, which
+		// the preview's text leaves as its own height. Put back, so an item placed on the combo's line
+		// (SameLine) is laid out against the frame's height.
+		auto&        lineSize = ImGui::GetCurrentWindow()->DC.PrevLineSize;
+		const ImVec2 frameLine = lineSize;
 		if (ImGui::BeginComboPreview()) {
 			// A right-aligned text ends kAlignedArrowGap short of the arrow, whatever the frame's
 			// width, and is clipped there: the inner spacing's edge would cut its last pixels.
@@ -2035,6 +2040,7 @@ namespace
 			ImGui::TextUnformatted(a_preview);
 			ImGui::PopClipRect();
 			ImGui::EndComboPreview();
+			lineSize = frameLine;
 		}
 		if (a_style.previewIsHint) {
 			ImGui::PopStyleColor();

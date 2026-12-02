@@ -206,6 +206,16 @@ namespace Theme
 	bool  Button(HeadingIcon icon, const char* label);
 	float ButtonWidth(HeadingIcon icon, const char* label);
 
+	// Button with an outfit's `icon` (RowIcon, below: its key, colour and badge) after its label,
+	// inside its frame: LabelText's 18px square at 1080p in whole pixels, 6px after the label, in
+	// the icon's colour, centred on the capitals; in Vanilla at 0.6 opacity while the label is
+	// grey (neither hovered nor held), unless the button is disabled. No room for it when no icon
+	// PNG is loaded. ButtonWidth(label, icon) is the room it takes.
+	// Contract: the label is shown as is and is the ImGui ID.
+	struct RowIcon;
+	bool  Button(const char* label, const RowIcon& icon);
+	float ButtonWidth(const char* label, const RowIcon& icon);
+
 	// Height Button and HelpButton take: the frame height, in Vanilla in its larger font.
 	float ButtonHeight();
 

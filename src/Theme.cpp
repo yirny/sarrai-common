@@ -1132,24 +1132,40 @@ namespace
 		return true;
 	}
 
-	void  DrawIconCentredOn(ImDrawList* a_draw, Theme::HeadingIcon a_icon, float a_left, float a_centreY, float a_side, ImU32 a_color, float a_thick);
-	float CapsMiddle();
+	void               DrawIconCentredOn(ImDrawList* a_draw, Theme::HeadingIcon a_icon, float a_left, float a_centreY, float a_side, ImU32 a_color, float a_thick);
+	float              CapsMiddle();
+	const IconTexture* OutfitIconTexture(std::string_view a_key);
+	void               DrawOutfitIconAt(ImDrawList* a_draw, ImVec2 a_topLeft, float a_side, const Theme::RowIcon& a_icon);
+
+	// The side of the outfit icon after a button's label (Theme::Button(label, icon)): LabelText's
+	// icon square in whole pixels, so the PNG stays sharp; 0 with no icon or no PNG loaded.
+	float AfterIconSide(const Theme::RowIcon* a_after)
+	{
+		return a_after && OutfitIconTexture(a_after->key) ? std::round(kHeadingIconSide * g_scale) : 0.0f;
+	}
 
 	// A button's text: `a_icon` (if any) and its gap, its label, then, when `a_help`, a space
-	// and the greyed help mark.
-	float ButtonTextWidth(const char* a_label, bool a_help, Theme::HeadingIcon a_icon = Theme::HeadingIcon::kNone)
+	// and the greyed help mark, and with `a_after` the gap and that outfit icon (AfterIconSide).
+	float ButtonTextWidth(const char* a_label, bool a_help, Theme::HeadingIcon a_icon = Theme::HeadingIcon::kNone, const Theme::RowIcon* a_after = nullptr)
 	{
 		const float icon = a_icon == Theme::HeadingIcon::kNone ? 0.0f : (kHeadingIconSide + kRowIconGap) * g_scale;
+		const float afterSide = AfterIconSide(a_after);
+		const float after = afterSide > 0.0f ? kRowIconGap * g_scale + afterSide : 0.0f;
 		const float label = ImGui::CalcTextSize(a_label).x;
-		return icon + (a_help ? label + ImGui::CalcTextSize(" ").x + ImGui::CalcTextSize(kHelpMark).x : label);
+		return icon + after + (a_help ? label + ImGui::CalcTextSize(" ").x + ImGui::CalcTextSize(kHelpMark).x : label);
 	}
 
 	// That text centred in the button from `a_min` to `a_max` (screen pixels); the icon in the
-	// text colour, so it lights and fades with the label, 1px lines at 1080p.
-	void DrawButtonText(ImDrawList* a_draw, ImVec2 a_min, ImVec2 a_max, const char* a_label, bool a_help, Theme::HeadingIcon a_icon = Theme::HeadingIcon::kNone)
+	// text colour, so it lights and fades with the label, 1px lines at 1080p. The outfit icon
+	// `a_after` in its own colour at `a_afterAlpha` of the style's opacity, its tooltip left to
+	// the button's.
+	void DrawButtonText(ImDrawList* a_draw, ImVec2 a_min, ImVec2 a_max, const char* a_label, bool a_help, Theme::HeadingIcon a_icon = Theme::HeadingIcon::kNone,
+		const Theme::RowIcon* a_after = nullptr, float a_afterAlpha = 1.0f)
 	{
 		const float height = ImGui::GetTextLineHeight();
-		ImVec2      at(a_min.x + (a_max.x - a_min.x - ButtonTextWidth(a_label, a_help, a_icon)) * 0.5f, (a_min.y + a_max.y - height) * 0.5f);
+		const float width = ButtonTextWidth(a_label, a_help, a_icon, a_after);
+		ImVec2      at(a_min.x + (a_max.x - a_min.x - width) * 0.5f, (a_min.y + a_max.y - height) * 0.5f);
+		const float right = at.x + width;
 		if (a_icon != Theme::HeadingIcon::kNone) {
 			const float side = kHeadingIconSide * g_scale;
 			DrawIconCentredOn(a_draw, a_icon, at.x, at.y + CapsMiddle(), side, ImGui::GetColorU32(ImGuiCol_Text), (std::max)(1.0f, g_scale));
@@ -1160,20 +1176,28 @@ namespace
 			const float markX = at.x + ImGui::CalcTextSize(a_label).x + ImGui::CalcTextSize(" ").x;
 			a_draw->AddText(ImVec2(markX, at.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), kHelpMark);
 		}
+		if (const float side = AfterIconSide(a_after); side > 0.0f) {
+			Theme::RowIcon icon = *a_after;
+			icon.tooltip = nullptr;
+			ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * a_afterAlpha);
+			DrawOutfitIconAt(a_draw, ImVec2(right - side, std::round(at.y + CapsMiddle() - side * 0.5f)), side, icon);
+			ImGui::PopStyleVar();
+		}
 	}
 
 	// NORDIC UI's main-menu button: a frame with pointed ends, grey at rest,
 	// white with a grey fill when hovered, brighter while held. `a_help` puts the
-	// help mark after the label, `a_icon` an icon before it, inside the frame.
-	float PointedButtonWidth(const char* a_label, bool a_help = false, Theme::HeadingIcon a_icon = Theme::HeadingIcon::kNone)
+	// help mark after the label, `a_icon` an icon before it, `a_after` an outfit icon after it,
+	// inside the frame.
+	float PointedButtonWidth(const char* a_label, bool a_help = false, Theme::HeadingIcon a_icon = Theme::HeadingIcon::kNone, const Theme::RowIcon* a_after = nullptr)
 	{
-		return ButtonTextWidth(a_label, a_help, a_icon) + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetFrameHeight();
+		return ButtonTextWidth(a_label, a_help, a_icon, a_after) + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetFrameHeight();
 	}
 
-	bool PointedButton(const char* a_label, bool a_help = false, Theme::HeadingIcon a_icon = Theme::HeadingIcon::kNone)
+	bool PointedButton(const char* a_label, bool a_help = false, Theme::HeadingIcon a_icon = Theme::HeadingIcon::kNone, const Theme::RowIcon* a_after = nullptr)
 	{
 		const float  height = ImGui::GetFrameHeight();
-		const ImVec2 size(PointedButtonWidth(a_label, a_help, a_icon), height);
+		const ImVec2 size(PointedButtonWidth(a_label, a_help, a_icon, a_after), height);
 		const ImVec2 topLeft = ImGui::GetCursorScreenPos();
 
 		const bool pressed = ImGui::InvisibleButton(a_label, size, ImGuiButtonFlags_EnableNav);
@@ -1191,7 +1215,7 @@ namespace
 		}
 		const float thick = (std::max)(1.0f, g_scale) * (hovered ? 1.5f : 1.0f);
 		draw->AddPolyline(frame, 6, ImGui::GetColorU32(hovered ? PaletteColor(g_palette.text) : OrnamentColor()), ImDrawFlags_Closed, thick);
-		DrawButtonText(draw, topLeft, bottomRight, a_label, a_help, a_icon);
+		DrawButtonText(draw, topLeft, bottomRight, a_label, a_help, a_icon, a_after);
 		return pressed;
 	}
 
@@ -1204,23 +1228,25 @@ namespace
 	}
 
 	// Vanilla's button: text only, in PushVanillaButtonFont, with kVanillaButtonMargin clear on
-	// either side, outside the item, so buttons on a line stand further apart. `a_help` puts the help mark after the label, `a_icon` an icon before it.
-	// VanillaButtonWidth is the room it takes, margins included.
-	float VanillaButtonWidth(const char* a_label, bool a_help, Theme::HeadingIcon a_icon = Theme::HeadingIcon::kNone)
+	// either side, outside the item, so buttons on a line stand further apart. `a_help` puts the help mark after the label, `a_icon` an icon before it,
+	// `a_after` an outfit icon after it. VanillaButtonWidth is the room it takes, margins included.
+	float VanillaButtonWidth(const char* a_label, bool a_help, Theme::HeadingIcon a_icon = Theme::HeadingIcon::kNone, const Theme::RowIcon* a_after = nullptr)
 	{
 		PushVanillaButtonFont();
-		const float width = ButtonTextWidth(a_label, a_help, a_icon) + (ImGui::GetStyle().FramePadding.x + kVanillaButtonMargin * g_scale) * 2.0f;
+		const float width = ButtonTextWidth(a_label, a_help, a_icon, a_after) + (ImGui::GetStyle().FramePadding.x + kVanillaButtonMargin * g_scale) * 2.0f;
 		ImGui::PopFont();
 		return width;
 	}
 
-	bool VanillaButton(const char* a_label, bool a_help, Theme::HeadingIcon a_icon = Theme::HeadingIcon::kNone)
+	bool VanillaButton(const char* a_label, bool a_help, Theme::HeadingIcon a_icon = Theme::HeadingIcon::kNone, const Theme::RowIcon* a_after = nullptr)
 	{
+		constexpr float kUnlitIconAlpha = 0.6f;  // the outfit icon's opacity while the label is grey, of the style's
+
 		PushVanillaButtonFont();
 		const auto&  style = ImGui::GetStyle();
 		const float  margin = kVanillaButtonMargin * g_scale;
 		const ImVec2 pos = ImGui::GetCursorScreenPos();
-		const ImVec2 size(ButtonTextWidth(a_label, a_help, a_icon) + style.FramePadding.x * 2.0f, ImGui::GetFrameHeight());
+		const ImVec2 size(ButtonTextWidth(a_label, a_help, a_icon, a_after) + style.FramePadding.x * 2.0f, ImGui::GetFrameHeight());
 		const ImRect frame(ImVec2(pos.x + margin, pos.y), ImVec2(pos.x + margin + size.x, pos.y + size.y));
 		ImGui::ItemSize(ImVec2(size.x + margin * 2.0f, size.y), style.FramePadding.y);
 		const ImGuiID id = ImGui::GetID(a_label);
@@ -1230,12 +1256,15 @@ namespace
 			bool held = false;
 			pressed = ImGui::ButtonBehavior(frame, id, &hovered, &held);
 			ImGui::RenderNavCursor(frame, id);  // the focus frame keyboard navigation draws round the other widgets
-			// LabelText's grey, white while hovered or held, as the links light; no fill.
-			const bool lit = hovered || held;
+			// LabelText's grey, white while hovered or held, as the links light; no fill. A disabled
+			// button's outfit icon takes the disabled opacity alone: hovering never lights it.
+			const bool  lit = hovered || held;
+			const bool  disabled = (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0;
+			const float afterAlpha = lit || disabled ? 1.0f : kUnlitIconAlpha;
 			if (!lit) {
 				ImGui::PushStyleColor(ImGuiCol_Text, LabelGrey());
 			}
-			DrawButtonText(ImGui::GetWindowDrawList(), frame.Min, frame.Max, a_label, a_help, a_icon);
+			DrawButtonText(ImGui::GetWindowDrawList(), frame.Min, frame.Max, a_label, a_help, a_icon, a_after, afterAlpha);
 			if (!lit) {
 				ImGui::PopStyleColor();
 			}
@@ -4230,6 +4259,33 @@ namespace Theme
 			return VanillaButtonWidth(a_label, false, a_icon);
 		}
 		return ButtonTextWidth(a_label, false, a_icon) + ImGui::GetStyle().FramePadding.x * 2.0f;
+	}
+
+	// Modern: as Button(icon, label), ImGui's button sized for what DrawButtonText draws.
+	bool Button(const char* a_label, const RowIcon& a_icon)
+	{
+		if (g_skin == Skin::kNordic) {
+			return PointedButton(a_label, false, HeadingIcon::kNone, &a_icon);
+		}
+		if (g_skin == Skin::kVanilla) {
+			return VanillaButton(a_label, false, HeadingIcon::kNone, &a_icon);
+		}
+		ImGui::PushID(a_label);
+		const bool pressed = ImGui::Button("##outfitIcon", ImVec2(ButtonWidth(a_label, a_icon), ImGui::GetFrameHeight()));
+		ImGui::PopID();
+		DrawButtonText(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), a_label, false, HeadingIcon::kNone, &a_icon);
+		return pressed;
+	}
+
+	float ButtonWidth(const char* a_label, const RowIcon& a_icon)
+	{
+		if (g_skin == Skin::kNordic) {
+			return PointedButtonWidth(a_label, false, HeadingIcon::kNone, &a_icon);
+		}
+		if (g_skin == Skin::kVanilla) {
+			return VanillaButtonWidth(a_label, false, HeadingIcon::kNone, &a_icon);
+		}
+		return ButtonTextWidth(a_label, false, HeadingIcon::kNone, &a_icon) + ImGui::GetStyle().FramePadding.x * 2.0f;
 	}
 
 	float ButtonHeight()

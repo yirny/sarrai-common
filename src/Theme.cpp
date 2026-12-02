@@ -5260,6 +5260,43 @@ namespace Theme
 		return ImGui::IsMouseHoveringRect(ImVec2(markX, text.y), ImVec2(markX + markSize.x, text.y + markSize.y));
 	}
 
+	// Laid out as ListHeading, the row split in two items side by side, so nothing moves the
+	// cursor back: the heading up to the link, then the link's click area to the list's right end.
+	bool ListHeadingLink(const char* a_text, HeadingIcon a_icon, const char* a_link, bool* a_hovered)
+	{
+		PushSmallFont();
+		const ImVec2 link = ImGui::CalcTextSize(a_link);
+		ImGui::PopFont();
+		PushLabelFont();
+		const ImVec2 cursor = ImGui::GetCursorScreenPos();
+		const float  width = ImGui::GetContentRegionAvail().x;
+		const float  height = SelectRowHeight();
+		const float  linkRight = RowFillRight(ImGui::GetWindowPos().x, cursor.x + width) - kRuleEndPad * g_scale;
+		const float  linkX = std::floor((std::max)(cursor.x, linkRight - link.x));
+		const ImU32  grey = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+		auto*        draw = ImGui::GetWindowDrawList();
+		ImVec2       text(cursor.x + ListHeadingShift(), cursor.y + kSelectRowPadY * g_scale);
+		text.x += DrawHeadingIcon(draw, text, a_icon, grey);
+		const Caps   caps(a_text);
+		const ImVec2 size = ImGui::CalcTextSize(caps.c_str());
+		const float  midY = text.y + size.y * 0.5f;
+		draw->AddText(text, grey, caps.c_str());
+		DrawTextRule(draw, text.x + size.x + kTextRuleGap * g_scale, linkX - kTextRuleGap * g_scale, midY, false);
+		ImGui::PopFont();
+
+		ImGui::Dummy(ImVec2((std::max)(1.0f, linkX - cursor.x), height));
+		ImGui::SameLine(0.0f, 0.0f);
+		const bool clicked = ImGui::InvisibleButton(a_link, ImVec2((std::max)(1.0f, cursor.x + width - linkX), height), ImGuiButtonFlags_EnableNav);
+		const bool hovered = ImGui::IsItemHovered();
+		PushSmallFont();
+		draw->AddText(ImVec2(linkX, std::floor(midY - link.y * 0.5f)), LinkColor(hovered), a_link);
+		ImGui::PopFont();
+		if (a_hovered) {
+			*a_hovered = hovered;
+		}
+		return clicked;
+	}
+
 	float ListHeadingHeight()
 	{
 		PushLabelFont();

@@ -516,6 +516,14 @@ namespace Theme
 	// Contract: inside BeginList.
 	bool ListHeadingHelp(const char* text, HeadingIcon icon = HeadingIcon::kNone);
 
+	// ListHeading with `link` at its right end, where the rule would end, in the small font and
+	// LineLink's colours, centred on the heading's text; the rule stops 12px short of it. Its
+	// click area runs from the link to the list's right end, the heading's height. Returns true
+	// when clicked; `hovered` (if any) says whether it is hovered or has the keyboard focus.
+	// ListHeadingHeight is its height too.
+	// Contract: inside BeginList; `link` is shown as is and is the ImGui ID.
+	bool ListHeadingLink(const char* text, HeadingIcon icon, const char* link, bool* hovered = nullptr);
+
 	// Extra room under a field whose next line is a label (a dropdown, then a list's count
 	// line), on top of the label's own SectionGap.
 	void AfterFieldGap();

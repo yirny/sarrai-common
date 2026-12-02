@@ -596,12 +596,22 @@ namespace Theme
 	// null for none). `trailing` (null for none) is a text drawn there in the text colour in
 	// place of the marks, its right end where theirs would be; with `trailingDim`, in the marks' grey.
 	// `rowTooltip` (null for none) shows while the mouse is over the row but over none of its marks.
-	// `alpha` fades the row, times the current alpha; its tooltips stay unfaded.
+	// `alpha` fades the row, times the current alpha; its tooltips stay unfaded. `chevron` (RowChevron)
+	// puts a chevron after the marks at the row's right end, in their grey, lit while hovered and
+	// never faded, its click area a square of the row's height at that end, an item of its own (it
+	// takes the keyboard and controller focus) whose click sets `*chevronClicked` (null for none).
 	enum class MarkDot : std::uint8_t
 	{
 		kNone,
 		kGood,
 		kCaution,
+	};
+	enum class RowChevron : std::uint8_t
+	{
+		kNone,   // no chevron and no room for one
+		kRoom,   // no chevron, the marks where they are on rows with one
+		kRight,  // pointing right
+		kLeft    // pointing left
 	};
 	struct OutfitMarks
 	{
@@ -614,6 +624,8 @@ namespace Theme
 		bool        trailingDim = false;
 		const char* rowTooltip = nullptr;
 		float       alpha = 1.0f;
+		RowChevron  chevron = RowChevron::kNone;
+		bool*       chevronClicked = nullptr;
 	};
 
 	// A row with the outfit's name, ending in an ellipsis short of `marks`, after its `icon`
@@ -629,7 +641,9 @@ namespace Theme
 	// OutfitRowHeight is its height, which holds the row gap: lay rows out with
 	// no item spacing, so the stripes meet.
 	// Contract: OutfitRow inside BeginList; the name is shown as is and is the row's ImGui
-	// ID, so PushID around rows whose names may repeat.
+	// ID, so PushID around rows whose names may repeat. With a chevron the row is two items: the
+	// one held, else the name's, is left as the last item, from its left to the row's right end,
+	// hovered while either is, so the caller's drag source and drop target take the whole row.
 	bool  OutfitRow(const char* name, bool selected, const OutfitMarks& marks, bool striped, Grip grip, const RowIcon* icon);
 	float OutfitRowHeight();
 

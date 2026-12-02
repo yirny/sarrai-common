@@ -1379,7 +1379,9 @@ namespace
 		return fillRight - kScrollbarGap * g_scale;
 	}
 
-	ListRow LayOutListRow(const char* a_label, float a_height, ImGuiButtonFlags a_flags = ImGuiButtonFlags_EnableNav)
+	// `a_endRoom`: the click area stops that far short of the row's right end, left to an item of
+	// the caller's (OutfitRow's chevron).
+	ListRow LayOutListRow(const char* a_label, float a_height, ImGuiButtonFlags a_flags = ImGuiButtonFlags_EnableNav, float a_endRoom = 0.0f)
 	{
 		const ImVec2 cursor = ImGui::GetCursorScreenPos();
 		const float  left = ImGui::GetWindowPos().x;
@@ -1389,7 +1391,7 @@ namespace
 		const float  fillRight = RowFillRight(left, right);
 		ImGui::SetCursorScreenPos(ImVec2(left, cursor.y));
 		ListRow row{ ImVec2(left, cursor.y), ImVec2(right, bottom), ImVec2(fillLeft, cursor.y), ImVec2(fillRight, bottom), cursor.x - left, false, false };
-		row.pressed = ImGui::InvisibleButton(a_label, ImVec2((std::max)(1.0f, right - left), a_height), a_flags);
+		row.pressed = ImGui::InvisibleButton(a_label, ImVec2((std::max)(1.0f, right - left - a_endRoom), a_height), a_flags);
 		row.hovered = ImGui::IsItemHovered();
 		return row;
 	}
@@ -5141,17 +5143,66 @@ namespace Theme
 		return ImGui::GetTextLineHeight() + kOutfitRowPadY * 2.0f * g_scale + ListPaddingY();
 	}
 
+	namespace
+	{
+		// Whether an outfit row's chevron was clicked, and is hovered.
+		struct ChevronHit
+		{
+			bool pressed = false;
+			bool hovered = false;
+		};
+
+		// OutfitMarks::chevron's click area, a square `a_side` across at the right end of the outfit
+		// row laid out as `a_row`, right after the row's own item; then the one held, else the row's,
+		// is left as the last item for both (OutfitRow's contract).
+		ChevronHit RowChevronButton(const char* a_name, const ListRow& a_row, float a_side)
+		{
+			auto&                      g = *ImGui::GetCurrentContext();
+			const ImGuiID              rowId = g.LastItemData.ID;
+			const ImGuiItemFlags       rowFlags = g.LastItemData.ItemFlags;
+			const ImGuiItemStatusFlags rowStatus = g.LastItemData.StatusFlags;
+			const float                left = a_row.max.x - a_side;
+			ImGui::SetCursorScreenPos(ImVec2(left, a_row.min.y));
+			ImGui::PushID(a_name);  // unique wherever the row's own ID is
+			const bool pressed = ImGui::InvisibleButton("##chevron", ImVec2(a_side, a_row.max.y - a_row.min.y), ImGuiButtonFlags_EnableNav);
+			ImGui::PopID();
+			const ChevronHit hit{ pressed, ImGui::IsItemHovered() };
+			const bool       held = ImGui::IsItemActive();
+			const ImRect     rect(ImVec2(held ? left : a_row.min.x, a_row.min.y), a_row.max);
+			ImGui::SetLastItemData(held ? g.LastItemData.ID : rowId, rowFlags, rowStatus | g.LastItemData.StatusFlags, rect);
+			return hit;
+		}
+
+		// OutfitMarks::chevron's drawing, its box `a_side` across ending at `a_right`, centred on
+		// `a_midY`, drawn as a situation heading's folded chevron (kLeft mirrored).
+		void DrawRowChevron(ImDrawList* a_draw, RowChevron a_chevron, float a_right, float a_midY, float a_side, ImU32 a_color, float a_thick)
+		{
+			const float  ends = a_chevron == RowChevron::kLeft ? 0.75f : 0.25f;  // the open ends' x, of the box
+			const float  x = a_right - a_side;
+			const ImVec2 points[] = { { x + a_side * ends, a_midY - a_side * 0.5f }, { x + a_side * (1.0f - ends), a_midY }, { x + a_side * ends, a_midY + a_side * 0.5f } };
+			a_draw->AddPolyline(points, 3, a_color, ImDrawFlags_None, a_thick);
+		}
+	}
+
 	// SelectRow holding the row gap the list leaves out, half above the name and half below it.
 	bool OutfitRow(const char* a_name, bool a_selected, const OutfitMarks& a_marks, bool a_striped, Grip a_grip, const RowIcon* a_icon)
 	{
 		constexpr float kMarkLineWidth = 1.0f;  // pixels at 1080p
 		constexpr float kEdgeMarkPad = 2.0f;    // pixels at 1080p, clear on either side of the select mark in an edge grip's room
 
-		const float   gap = ListPaddingY();
-		const ListRow row = LayOutListRow(a_name, OutfitRowHeight());
-		const float   textX = row.fillMin.x + RowTextInset(a_grip);
-		const float   textY = row.min.y + gap * 0.5f + kOutfitRowPadY * g_scale;
-		auto*         draw = ImGui::GetWindowDrawList();
+		const float height = OutfitRowHeight();
+		const bool  chevron = a_marks.chevron == RowChevron::kRight || a_marks.chevron == RowChevron::kLeft;
+		ListRow     row = LayOutListRow(a_name, height, ImGuiButtonFlags_EnableNav, chevron ? height : 0.0f);
+		const bool  nameHovered = row.hovered;  // the row's own item, not the chevron's
+		const auto  hit = chevron ? RowChevronButton(a_name, row, height) : ChevronHit{};
+		row.hovered = nameHovered || hit.hovered;  // either fills the row
+		if (a_marks.chevronClicked) {
+			*a_marks.chevronClicked = hit.pressed;
+		}
+		const float gap = ListPaddingY();
+		const float textX = row.fillMin.x + RowTextInset(a_grip);
+		const float textY = row.min.y + gap * 0.5f + kOutfitRowPadY * g_scale;
+		auto*       draw = ImGui::GetWindowDrawList();
 		// The row's look faded by `alpha`, popped before its tooltips so they stay unfaded.
 		ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * a_marks.alpha);
 		if (a_striped) {
@@ -5190,8 +5241,15 @@ namespace Theme
 		}
 		// The marks, right of the name on its line, in LabelText's grey, or the trailing text in
 		// their place (in that grey too when dimmed); the name is cut short of them. Each mark names itself in a tooltip while
-		// the mouse is over it.
-		const float            marksRight = row.fillMax.x - ImGui::GetStyle().FramePadding.x;
+		// the mouse is over it. A chevron, or its room, comes after them.
+		const float marksEnd = row.fillMax.x - ImGui::GetStyle().FramePadding.x;  // the chevron's right end, else the marks'
+		float       chevronSide = 0.0f;
+		if (a_marks.chevron != RowChevron::kNone) {
+			PushSmallFont();
+			chevronSide = ImGui::GetFontSize() * kFoldChevronRatio;  // as a situation heading's
+			PopSmallFont();
+		}
+		const float            marksRight = chevronSide > 0.0f ? marksEnd - chevronSide - kOutfitMarkGap * g_scale : marksEnd;
 		const OutfitMarkLayout layout = a_marks.trailing ? OutfitMarkLayout{} : LayOutOutfitMarks(a_marks);
 		float                  nameRight = marksRight;
 		if (a_marks.trailing) {
@@ -5212,6 +5270,10 @@ namespace Theme
 		}
 		ImGui::PopStyleColor();
 		ImGui::PopStyleVar();
+		if (chevron) {
+			const ImU32 color = hit.hovered ? LinkColor(true) : ImGui::GetColorU32(ImGuiCol_TextDisabled);
+			DrawRowChevron(draw, a_marks.chevron, marksEnd, nameMidY, chevronSide, color, (std::max)(1.0f, kMarkLineWidth * g_scale));
+		}
 		bool overMark = false;
 		for (int i = 0; i < layout.count; ++i) {
 			const auto& mark = layout.marks[static_cast<std::size_t>(i)];
@@ -5224,7 +5286,7 @@ namespace Theme
 				}
 			}
 		}
-		if (a_marks.rowTooltip && row.hovered && !overMark) {
+		if (a_marks.rowTooltip && nameHovered && !overMark) {
 			Theme::Tooltip(a_marks.rowTooltip);
 		}
 		return row.pressed;

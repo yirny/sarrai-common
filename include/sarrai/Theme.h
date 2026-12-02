@@ -321,6 +321,13 @@ namespace Theme
 	// Contract: right after the row; the text is the string the row was given.
 	const char* RowClippedText(bool afterDelay = false);
 
+	// The name the row laid out last shows cut short, wherever the mouse or the focus is: a
+	// TickRow's first cell, the label of SelectRow, TextRow or RemovableRow, OutfitRow's name;
+	// nullptr when it is shown whole. For a row the keyboard reaches through an item of the
+	// caller's laid over it (a greyed or read-only one), whose focus the row cannot see.
+	// Contract: right after the row; the text is the string the row was given.
+	const char* RowClippedName();
+
 	// Pixels on the back buffer a tick row's icon takes left of its first column: the icon,
 	// 0.8 of the row's height square, and a 6px gap; 0 when no icon texture loaded.
 	float RowIconRoom();

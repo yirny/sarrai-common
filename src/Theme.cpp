@@ -309,6 +309,9 @@ namespace
 	// delay; nullptr for none. Render thread only.
 	const char* g_rowClipped = nullptr;
 	bool        g_rowClippedDue = false;
+	// The name (a tick row's first cell, a label) the row laid out last shows cut short, hovered
+	// or not (Theme::RowClippedName); nullptr for none. Render thread only.
+	const char* g_rowClippedName = nullptr;
 
 	// The tooltip of the icon the mouse is over (RowIcon::tooltip, SubtitleRun::iconTooltip) and
 	// the frame it was noted in, for Theme::ShowIconTooltip; nullptr for none. Render thread only.
@@ -1615,13 +1618,15 @@ namespace
 		return g.NavHighlightItemUnderNav && g.NavCursorVisible;
 	}
 
-	// Notes `a_text` for Theme::RowClippedText, the text cut short on the row laid out last
-	// whose item `a_hover` was read from; nullptr, or a row that takes no tooltip, clears it.
-	// Contract: `a_text` is the caller's string, read right after the row.
-	void NoteRowClipped(const char* a_text, const TipHover& a_hover)
+	// Notes for Theme::RowClippedText `a_text`, the text cut short on the row laid out last whose
+	// item `a_hover` was read from (nullptr, or a row that takes no tooltip, clears it), and for
+	// Theme::RowClippedName `a_name`, its name cut short.
+	// Contract: both are the caller's strings, read right after the row.
+	void NoteRowClipped(const char* a_text, const char* a_name, const TipHover& a_hover)
 	{
 		g_rowClipped = a_hover.hovered ? a_text : nullptr;
 		g_rowClippedDue = g_rowClipped && a_hover.due;
+		g_rowClippedName = a_name;
 	}
 
 	// A tick row's cells, each at its column (Theme::HeaderRow) from `a_textX`,
@@ -1638,6 +1643,7 @@ namespace
 		const bool  focus = FocusShown();
 		const float mouseX = ImGui::GetIO().MousePos.x;
 		const char* clipped = nullptr;
+		const char* name = nullptr;
 		ImRect      mark;
 		for (std::size_t i = 0; i < a_cells.size(); ++i) {
 			const bool   marked = i == 0 && !a_marks.empty();
@@ -1661,12 +1667,15 @@ namespace
 				if (focus ? i == 0 : inColumn) {
 					clipped = a_cells[i];
 				}
+				if (i == 0) {
+					name = a_cells[i];
+				}
 			}
 			if (marked) {
 				mark = DrawRowMarks(a_draw, textEnd, topLeft.y, a_marks);
 			}
 		}
-		NoteRowClipped(clipped, LastItemTipHover());
+		NoteRowClipped(clipped, name, LastItemTipHover());
 		return mark;
 	}
 
@@ -1685,7 +1694,7 @@ namespace
 		const int   index = static_cast<int>(offset / RowMarkStep());
 		if (offset - static_cast<float>(index) * RowMarkStep() <= RowMarkSide()) {
 			g_hoveredRowMark = index;
-			NoteRowClipped(nullptr, {});
+			NoteRowClipped(nullptr, g_rowClippedName, {});
 		}
 	}
 
@@ -4346,6 +4355,11 @@ namespace Theme
 		return !a_afterDelay || g_rowClippedDue ? g_rowClipped : nullptr;
 	}
 
+	const char* RowClippedName()
+	{
+		return g_rowClippedName;
+	}
+
 	float RowIconRoom()
 	{
 		return g_rowIcons.empty() ? 0.0f : RowIconSide() + kRowIconGap * g_scale;
@@ -4796,7 +4810,7 @@ namespace Theme
 		draw->AddText(ImVec2(textX, row.min.y + kSelectRowPadY * g_scale), ImGui::GetColorU32(ImGuiCol_Text), a_label);
 		// The text ends where the list's clip rect cuts it, with no ellipsis.
 		const bool cut = textX + ImGui::CalcTextSize(a_label).x > draw->GetClipRectMax().x;
-		NoteRowClipped(cut ? a_label : nullptr, LastItemTipHover());
+		NoteRowClipped(cut ? a_label : nullptr, cut ? a_label : nullptr, LastItemTipHover());
 		return row.pressed;
 	}
 
@@ -4814,7 +4828,7 @@ namespace Theme
 		draw->AddText(ImVec2(textX, cursor.y + kSelectRowPadY * g_scale), ImGui::GetColorU32(ImGuiCol_Text), a_label);
 		// As SelectRow's: cut by the list's clip rect.
 		const bool cut = textX + ImGui::CalcTextSize(a_label).x > draw->GetClipRectMax().x;
-		NoteRowClipped(cut ? a_label : nullptr, LastItemTipHover());
+		NoteRowClipped(cut ? a_label : nullptr, cut ? a_label : nullptr, LastItemTipHover());
 	}
 
 	bool RemovableRow(const char* a_label, const RemovableRowLook& a_look, RemovableRowPart* a_hovered)
@@ -4846,7 +4860,7 @@ namespace Theme
 		const ImVec2 textSize = ImGui::CalcTextSize(a_label);
 		const float  textY = row.min.y + (height - textSize.y) * 0.5f;
 		const bool   cut = textX + textSize.x > crossMin.x;
-		NoteRowClipped(cut && !crossHovered ? a_label : nullptr, tip);
+		NoteRowClipped(cut && !crossHovered ? a_label : nullptr, cut ? a_label : nullptr, tip);
 		if (!cut) {
 			draw->AddText(ImVec2(textX, textY), ImGui::GetColorU32(ImGuiCol_Text), a_label);
 		} else if (crossMin.x > textX) {
@@ -5363,7 +5377,7 @@ namespace Theme
 		// The name cut short is given to the caller (RowClippedText), except over a mark, whose
 		// tooltip stands alone, or with the row's tooltip, which then starts with the name.
 		const bool withRowTooltip = a_marks.rowTooltip && nameHovered && !overMark;
-		NoteRowClipped(cut && !overMark && !withRowTooltip ? a_name : nullptr, tip);
+		NoteRowClipped(cut && !overMark && !withRowTooltip ? a_name : nullptr, cut ? a_name : nullptr, tip);
 		if (withRowTooltip && cut) {
 			Theme::Tooltip((std::string(a_name) + "\n\n" + a_marks.rowTooltip).c_str());
 		} else if (withRowTooltip) {

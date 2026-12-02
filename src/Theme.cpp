@@ -304,6 +304,12 @@ namespace
 	// (Theme::RowMarkHovered); -1 for none. Render thread only.
 	int g_hoveredRowMark = -1;
 
+	// The text cut short under the mouse on the row laid out last (Theme::RowClippedText), which
+	// is the caller's string, and whether the mouse has rested there for ImGui's short hover
+	// delay; nullptr for none. Render thread only.
+	const char* g_rowClipped = nullptr;
+	bool        g_rowClippedDue = false;
+
 	// The tooltip of the icon the mouse is over (RowIcon::tooltip, SubtitleRun::iconTooltip) and
 	// the frame it was noted in, for Theme::ShowIconTooltip; nullptr for none. Render thread only.
 	const char* g_iconTooltip = nullptr;
@@ -1390,7 +1396,7 @@ namespace
 		const float  fillLeft = left + g_listReach.x;
 		const float  fillRight = RowFillRight(left, right);
 		ImGui::SetCursorScreenPos(ImVec2(left, cursor.y));
-		ListRow row{ ImVec2(left, cursor.y), ImVec2(right, bottom), ImVec2(fillLeft, cursor.y), ImVec2(fillRight, bottom), cursor.x - left, false, false };
+		ListRow     row{ ImVec2(left, cursor.y), ImVec2(right, bottom), ImVec2(fillLeft, cursor.y), ImVec2(fillRight, bottom), cursor.x - left, false, false };
 		const float buttonRight = a_endRoom > 0.0f ? fillRight - a_endRoom : right;
 		row.pressed = ImGui::InvisibleButton(a_label, ImVec2((std::max)(1.0f, buttonRight - left), a_height), a_flags);
 		row.hovered = ImGui::IsItemHovered();
@@ -1585,42 +1591,90 @@ namespace
 		return ImRect(left, centreY - side * 0.5f, right, centreY + side * 0.5f);
 	}
 
+	// Whether the last item takes a tooltip now: under the mouse, or holding the keyboard focus
+	// while the focus mark shows, also inside BeginDisabled; and whether it has for ImGui's
+	// short hover delay (ImGuiStyle::HoverDelayShort).
+	struct TipHover
+	{
+		bool hovered = false;
+		bool due = false;
+	};
+	TipHover LastItemTipHover()
+	{
+		TipHover hover;
+		hover.hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+		hover.due = hover.hovered && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort);
+		return hover;
+	}
+
+	// Whether the row's item shows the keyboard focus, so a row's tooltip goes by the focus and
+	// not by where the mouse is.
+	bool FocusShown()
+	{
+		const auto& g = *ImGui::GetCurrentContext();
+		return g.NavHighlightItemUnderNav && g.NavCursorVisible;
+	}
+
+	// Notes `a_text` for Theme::RowClippedText, the text cut short on the row laid out last
+	// whose item `a_hover` was read from; nullptr, or a row that takes no tooltip, clears it.
+	// Contract: `a_text` is the caller's string, read right after the row.
+	void NoteRowClipped(const char* a_text, const TipHover& a_hover)
+	{
+		g_rowClipped = a_hover.hovered ? a_text : nullptr;
+		g_rowClippedDue = g_rowClipped && a_hover.due;
+	}
+
 	// A tick row's cells, each at its column (Theme::HeaderRow) from `a_textX`,
 	// centred on `a_midY`; one too long for its column ends in an ellipsis. Marks follow the
 	// first cell's text (DrawRowMarks), that cell cut short sooner to leave them room.
-	// Returns the marks' rect, an empty one without marks.
+	// Returns the marks' rect, an empty one without marks. Notes for Theme::RowClippedText the
+	// cell cut short whose column the mouse is in, the first one's from the row's left end; with
+	// the keyboard focus shown, the first cell.
+	// Contract: while the row's button (LayOutListRow) is the last item.
 	ImRect DrawCells(ImDrawList* a_draw, float a_textX, float a_midY, float a_right, std::span<const char* const> a_cells,
 		std::span<const float> a_columnX, std::span<const Theme::RowMark> a_marks)
 	{
 		const ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
+		const bool  focus = FocusShown();
+		const float mouseX = ImGui::GetIO().MousePos.x;
+		const char* clipped = nullptr;
 		ImRect      mark;
 		for (std::size_t i = 0; i < a_cells.size(); ++i) {
 			const bool   marked = i == 0 && !a_marks.empty();
+			const bool   last = i + 1 == a_cells.size();
 			const float  left = a_textX + a_columnX[i];
 			const float  room = marked ? RowMarkStep() * static_cast<float>(a_marks.size()) : 0.0f;
-			const float  end = (i + 1 < a_cells.size() ? a_textX + a_columnX[i + 1] - Theme::ColumnGap() : a_right) - room;
+			const float  end = (last ? a_right : a_textX + a_columnX[i + 1] - Theme::ColumnGap()) - room;
 			const ImVec2 size = ImGui::CalcTextSize(a_cells[i]);
 			const ImVec2 topLeft(left, a_midY - size.y * 0.5f);
 			float        textEnd = left + size.x;
 			if (left + size.x <= end) {
 				a_draw->AddText(topLeft, color, a_cells[i]);
-			} else if (end > left) {
-				ImGui::RenderTextEllipsis(a_draw, topLeft, ImVec2(end, topLeft.y + size.y), end, a_cells[i], nullptr, &size);
-				textEnd = end;
 			} else {
-				textEnd = left;
+				if (end > left) {
+					ImGui::RenderTextEllipsis(a_draw, topLeft, ImVec2(end, topLeft.y + size.y), end, a_cells[i], nullptr, &size);
+					textEnd = end;
+				} else {
+					textEnd = left;
+				}
+				const bool inColumn = (i == 0 || mouseX >= left) && (last || mouseX < a_textX + a_columnX[i + 1]);
+				if (focus ? i == 0 : inColumn) {
+					clipped = a_cells[i];
+				}
 			}
 			if (marked) {
 				mark = DrawRowMarks(a_draw, textEnd, topLeft.y, a_marks);
 			}
 		}
+		NoteRowClipped(clipped, LastItemTipHover());
 		return mark;
 	}
 
 	// Notes for Theme::RowMarkHovered which of `a_count` marks the mouse is over, laid out
 	// RowMarkStep apart in `a_marks`, the rect DrawCells returned for the row laid out last,
-	// also inside BeginDisabled; none over the gap between two.
-	// Contract: while the row's button (LayOutListRow) is the last item.
+	// also inside BeginDisabled; none over the gap between two. Over a mark, the row gives no
+	// text cut short (Theme::RowClippedText): the mark's tooltip is the caller's alone.
+	// Contract: while the row's button (LayOutListRow) is the last item, after DrawCells.
 	void NoteRowMarks(const ImRect& a_marks, std::size_t a_count)
 	{
 		g_hoveredRowMark = -1;
@@ -1631,6 +1685,7 @@ namespace
 		const int   index = static_cast<int>(offset / RowMarkStep());
 		if (offset - static_cast<float>(index) * RowMarkStep() <= RowMarkSide()) {
 			g_hoveredRowMark = index;
+			NoteRowClipped(nullptr, {});
 		}
 	}
 
@@ -4286,6 +4341,11 @@ namespace Theme
 		return g_hoveredRowMark >= 0 && static_cast<std::size_t>(g_hoveredRowMark) == a_mark;
 	}
 
+	const char* RowClippedText(bool a_afterDelay)
+	{
+		return !a_afterDelay || g_rowClippedDue ? g_rowClipped : nullptr;
+	}
+
 	float RowIconRoom()
 	{
 		return g_rowIcons.empty() ? 0.0f : RowIconSide() + kRowIconGap * g_scale;
@@ -4734,6 +4794,9 @@ namespace Theme
 			textX += RowIconRoom();
 		}
 		draw->AddText(ImVec2(textX, row.min.y + kSelectRowPadY * g_scale), ImGui::GetColorU32(ImGuiCol_Text), a_label);
+		// The text ends where the list's clip rect cuts it, with no ellipsis.
+		const bool cut = textX + ImGui::CalcTextSize(a_label).x > draw->GetClipRectMax().x;
+		NoteRowClipped(cut ? a_label : nullptr, LastItemTipHover());
 		return row.pressed;
 	}
 
@@ -4749,6 +4812,9 @@ namespace Theme
 			textX += RowIconRoom();
 		}
 		draw->AddText(ImVec2(textX, cursor.y + kSelectRowPadY * g_scale), ImGui::GetColorU32(ImGuiCol_Text), a_label);
+		// As SelectRow's: cut by the list's clip rect.
+		const bool cut = textX + ImGui::CalcTextSize(a_label).x > draw->GetClipRectMax().x;
+		NoteRowClipped(cut ? a_label : nullptr, LastItemTipHover());
 	}
 
 	bool RemovableRow(const char* a_label, const RemovableRowLook& a_look, RemovableRowPart* a_hovered)
@@ -4756,7 +4822,8 @@ namespace Theme
 		const float height = ImGui::GetFrameHeight();  // a tick row's, so its icon fits as on one
 		// The row is no keyboard stop, and the × laid over its right end takes the mouse there.
 		ImGui::SetNextItemAllowOverlap();
-		const ListRow row = LayOutListRow(a_label, height, ImGuiButtonFlags_None);
+		const ListRow  row = LayOutListRow(a_label, height, ImGuiButtonFlags_None);
+		const TipHover tip = LastItemTipHover();
 		// Contract: the × is on the row's line and as tall as the row, so the next row starts
 		// where it would without it.
 		const ImVec2 crossMin(row.fillMax.x - height, row.min.y);
@@ -4778,7 +4845,9 @@ namespace Theme
 		}
 		const ImVec2 textSize = ImGui::CalcTextSize(a_label);
 		const float  textY = row.min.y + (height - textSize.y) * 0.5f;
-		if (textX + textSize.x <= crossMin.x) {
+		const bool   cut = textX + textSize.x > crossMin.x;
+		NoteRowClipped(cut && !crossHovered ? a_label : nullptr, tip);
+		if (!cut) {
 			draw->AddText(ImVec2(textX, textY), ImGui::GetColorU32(ImGuiCol_Text), a_label);
 		} else if (crossMin.x > textX) {
 			ImGui::RenderTextEllipsis(draw, ImVec2(textX, textY), ImVec2(crossMin.x, textY + textSize.y), crossMin.x, a_label, nullptr, &textSize);
@@ -5196,7 +5265,9 @@ namespace Theme
 		const bool  chevron = a_marks.chevron == RowChevron::kRight || a_marks.chevron == RowChevron::kLeft;
 		ListRow     row = LayOutListRow(a_name, height, ImGuiButtonFlags_EnableNav, chevron ? height : 0.0f);
 		const bool  nameHovered = row.hovered;  // the row's own item, not the chevron's
-		const auto  hit = chevron ? RowChevronButton(a_name, row, height) : ChevronHit{};
+		// No tooltip of the name while the row is held (a drag, which shows the row's copy).
+		const TipHover tip = ImGui::IsItemActive() ? TipHover{} : LastItemTipHover();
+		const auto     hit = chevron ? RowChevronButton(a_name, row, height) : ChevronHit{};
 		row.hovered = nameHovered || hit.hovered;  // either fills the row
 		if (a_marks.chevronClicked) {
 			*a_marks.chevronClicked = hit.pressed;
@@ -5265,7 +5336,8 @@ namespace Theme
 		const float  nameX = textX + DrawOutfitIcon(draw, textX, nameMidY, a_icon);
 		const ImVec2 nameSize = ImGui::CalcTextSize(a_name);
 		ImGui::PushStyleColor(ImGuiCol_Text, NameColor(a_icon ? a_icon->nameRgb : 0, ImGui::GetStyleColorVec4(ImGuiCol_Text)));  // RenderTextEllipsis draws in the text colour
-		if (nameX + nameSize.x <= nameRight) {
+		const bool cut = nameX + nameSize.x > nameRight;
+		if (!cut) {
 			draw->AddText(ImVec2(nameX, textY), ImGui::GetColorU32(ImGuiCol_Text), a_name);
 		} else if (nameRight > nameX) {
 			ImGui::RenderTextEllipsis(draw, ImVec2(nameX, textY), ImVec2(nameRight, textY + nameSize.y), nameRight, a_name, nullptr, &nameSize);
@@ -5288,7 +5360,13 @@ namespace Theme
 				}
 			}
 		}
-		if (a_marks.rowTooltip && nameHovered && !overMark) {
+		// The name cut short is given to the caller (RowClippedText), except over a mark, whose
+		// tooltip stands alone, or with the row's tooltip, which then starts with the name.
+		const bool withRowTooltip = a_marks.rowTooltip && nameHovered && !overMark;
+		NoteRowClipped(cut && !overMark && !withRowTooltip ? a_name : nullptr, tip);
+		if (withRowTooltip && cut) {
+			Theme::Tooltip((std::string(a_name) + "\n\n" + a_marks.rowTooltip).c_str());
+		} else if (withRowTooltip) {
 			Theme::Tooltip(a_marks.rowTooltip);
 		}
 		return row.pressed;

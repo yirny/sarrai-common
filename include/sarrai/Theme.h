@@ -309,6 +309,18 @@ namespace Theme
 	// a popup.
 	bool RowMarkHovered(std::size_t mark = 0);
 
+	// The whole text of what the row laid out last shows cut short, for the caller's tooltip;
+	// nullptr when nothing is cut, or the row takes no tooltip now. A TickRow gives the cell
+	// cut short whose column the mouse is in (the first one's from the row's left end), and
+	// nothing over a mark; SelectRow and TextRow their label, cut by the list's edge;
+	// RemovableRow its label, not over the ×; OutfitRow its name, not over a mark, while the
+	// row is held, or with `rowTooltip` shown, which then starts with the name. A row takes a
+	// tooltip under the mouse, also inside BeginDisabled, or while it shows the keyboard
+	// focus, when a TickRow gives its first cell. With `afterDelay`, only once that has lasted
+	// ImGui's short hover delay (ImGuiStyle::HoverDelayShort), for a tooltip of the text alone.
+	// Contract: right after the row; the text is the string the row was given.
+	const char* RowClippedText(bool afterDelay = false);
+
 	// Pixels on the back buffer a tick row's icon takes left of its first column: the icon,
 	// 0.8 of the row's height square, and a 6px gap; 0 when no icon texture loaded.
 	float RowIconRoom();
@@ -595,7 +607,8 @@ namespace Theme
 	// palette's good or caution colour (`dot`; `dotTooltip` is its tooltip,
 	// null for none). `trailing` (null for none) is a text drawn there in the text colour in
 	// place of the marks, its right end where theirs would be; with `trailingDim`, in the marks' grey.
-	// `rowTooltip` (null for none) shows while the mouse is over the row but over none of its marks.
+	// `rowTooltip` (null for none) shows while the mouse is over the row but over none of its marks,
+	// after the name and a blank line when the name is cut short.
 	// `alpha` fades the row, times the current alpha; its tooltips stay unfaded. `chevron` (RowChevron)
 	// puts a chevron after the marks at the row's right end, in their grey, lit while hovered and
 	// never faded, its click area a square of the row's height at that end, an item of its own (it

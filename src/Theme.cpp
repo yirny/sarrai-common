@@ -1379,8 +1379,8 @@ namespace
 		return fillRight - kScrollbarGap * g_scale;
 	}
 
-	// `a_endRoom`: the click area stops that far short of the row's right end, left to an item of
-	// the caller's (OutfitRow's chevron).
+	// `a_endRoom`: the click area stops that far short of the fills' right end, the rest left to
+	// an item of the caller's (OutfitRow's chevron); a list may reach past them (BeginList).
 	ListRow LayOutListRow(const char* a_label, float a_height, ImGuiButtonFlags a_flags = ImGuiButtonFlags_EnableNav, float a_endRoom = 0.0f)
 	{
 		const ImVec2 cursor = ImGui::GetCursorScreenPos();
@@ -1391,7 +1391,8 @@ namespace
 		const float  fillRight = RowFillRight(left, right);
 		ImGui::SetCursorScreenPos(ImVec2(left, cursor.y));
 		ListRow row{ ImVec2(left, cursor.y), ImVec2(right, bottom), ImVec2(fillLeft, cursor.y), ImVec2(fillRight, bottom), cursor.x - left, false, false };
-		row.pressed = ImGui::InvisibleButton(a_label, ImVec2((std::max)(1.0f, right - left - a_endRoom), a_height), a_flags);
+		const float buttonRight = a_endRoom > 0.0f ? fillRight - a_endRoom : right;
+		row.pressed = ImGui::InvisibleButton(a_label, ImVec2((std::max)(1.0f, buttonRight - left), a_height), a_flags);
 		row.hovered = ImGui::IsItemHovered();
 		return row;
 	}
@@ -5152,19 +5153,20 @@ namespace Theme
 			bool hovered = false;
 		};
 
-		// OutfitMarks::chevron's click area, a square `a_side` across at the right end of the outfit
-		// row laid out as `a_row`, right after the row's own item; then the one held, else the row's,
-		// is left as the last item for both (OutfitRow's contract).
+		// OutfitMarks::chevron's click area, a square `a_side` across at the right end of the fills
+		// of the outfit row laid out as `a_row`, and on to the row's end where the list reaches past
+		// them (BeginList), right after the row's own item; then the one held, else the row's, is
+		// left as the last item for both (OutfitRow's contract).
 		ChevronHit RowChevronButton(const char* a_name, const ListRow& a_row, float a_side)
 		{
 			auto&                      g = *ImGui::GetCurrentContext();
 			const ImGuiID              rowId = g.LastItemData.ID;
 			const ImGuiItemFlags       rowFlags = g.LastItemData.ItemFlags;
 			const ImGuiItemStatusFlags rowStatus = g.LastItemData.StatusFlags;
-			const float                left = a_row.max.x - a_side;
+			const float                left = a_row.fillMax.x - a_side;
 			ImGui::SetCursorScreenPos(ImVec2(left, a_row.min.y));
 			ImGui::PushID(a_name);  // unique wherever the row's own ID is
-			const bool pressed = ImGui::InvisibleButton("##chevron", ImVec2(a_side, a_row.max.y - a_row.min.y), ImGuiButtonFlags_EnableNav);
+			const bool pressed = ImGui::InvisibleButton("##chevron", ImVec2(a_row.max.x - left, a_row.max.y - a_row.min.y), ImGuiButtonFlags_EnableNav);
 			ImGui::PopID();
 			const ChevronHit hit{ pressed, ImGui::IsItemHovered() };
 			const bool       held = ImGui::IsItemActive();

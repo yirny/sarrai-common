@@ -5,16 +5,19 @@
 //   ImGui lifecycle  - OnD3DInit creates the context on the game's device/window
 //   Frame            - DrawFrame draws the plugin's window once per frame while it is open,
 //                      at the game's screen size, without the controller keys the Win32
-//                      backend reads itself
+//                      backend reads itself, and without input while the console is open
+//                      over it (LeaveInputToConsole)
 //   Menu             - OverlayMenu: a movie-less game menu; the game shows its own
 //                      cursor over it, and its PostDisplay calls DrawFrame;
 //                      its AdvanceMovie calls Config::advance;
 //                      the HUD is hidden while it is open, and the game's menus are
 //                      shown even if the console's ToggleMenus hid them; a Cursor Menu
-//                      closed while it is open is shown again (CursorCloseSink,
-//                      ShowCursorMenuAgain)
+//                      closed while it is open is shown again (MenuSink,
+//                      ShowCursorMenuAgain); MenuSink also follows the console
 //   Input          - InputDispatchHook routes events to the window; while it is
-//                      open the game sees no input at all; after the close it gets the
+//                      open the game sees no input at all, unless Config::allowConsole:
+//                      then the console's key reaches it too (GiveConsoleKey), and every
+//                      event while the console is open; after the close it gets the
 //                      releases of the buttons it saw go down before (GiveOwedReleases)
 //   Install          - checks both call sites, writes the two trampoline calls (SE/AE only),
 //                      registers the menu
@@ -41,6 +44,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cfloat>
 #include <chrono>
 #include <cstdint>
 #include <string_view>
@@ -167,6 +171,34 @@ namespace
 		}
 	}
 
+	// Whether the console is open (MenuSink, only with Config::allowConsole), and whether a text
+	// field of the window took typing in the last frame (DrawFrame).
+	// Contract: written and read on different threads (the input dispatch, the render thread, the
+	// menu event's undocumented one), so atomic.
+	std::atomic_bool g_consoleOpen = false;
+	std::atomic_bool g_typingInWindow = false;
+
+	bool ConsoleOverWindow()
+	{
+		return g_config.allowConsole && g_consoleOpen;
+	}
+
+	// While the console is open over the window the game gets every input (InputDispatchHook):
+	// the window lets go of the keys and buttons it held, and its cursor leaves it, so nothing
+	// stays pressed or hovered under the console.
+	// Contract: render thread, after prepareFrame's input feed and before ImGui::NewFrame.
+	void LeaveInputToConsole()
+	{
+		if (!ConsoleOverWindow()) {
+			return;
+		}
+		auto& io = ImGui::GetIO();
+		io.ClearEventsQueue();
+		io.ClearInputKeys();
+		io.ClearInputMouse();
+		io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+	}
+
 	// Contract: called only from OverlayMenu::PostDisplay, so only while the menu
 	// is open. No ImGui frame runs while the window is closed.
 	void DrawFrame()
@@ -180,9 +212,11 @@ namespace
 		UseGameScreenSize();
 		DropBackendGamepadKeys();
 		g_config.prepareFrame(ImGui::GetIO().DisplaySize.y);
+		LeaveInputToConsole();
 		ImGui::NewFrame();
 
 		g_config.draw();
+		g_typingInWindow = ImGui::GetIO().WantTextInput;
 
 		ImGui::Render();
 		ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
@@ -252,7 +286,7 @@ namespace
 		}
 	}
 
-	// The Cursor Menu closed while the window was open (set by CursorCloseSink), and the reshow
+	// The Cursor Menu closed while the window was open (set by MenuSink), and the reshow
 	// was logged since this menu's show.
 	// Contract: the event's thread is not documented, so the first is atomic; the second is
 	// touched only from OverlayMenu (game thread), as g_hud is.
@@ -263,6 +297,12 @@ namespace
 	// window (RecordButton). Emptied as the menu shows.
 	// Contract: game thread (the input dispatch and OverlayMenu::ProcessMessage).
 	std::vector<std::uint64_t> g_pressedInWindow;
+
+	// Buttons the game took the press of while the window was open (the console's key, or any
+	// while the console was open over it), by ButtonKey: their releases go to the game too
+	// (GiveConsoleKey, RecordGameButton). Emptied as the menu shows.
+	// Contract: game thread, as g_pressedInWindow.
+	std::vector<std::uint64_t> g_pressedForGame;
 
 	// The releases the window took of buttons the game saw go down before it opened, given to
 	// the game after the close (GiveOwedReleases).
@@ -280,26 +320,33 @@ namespace
 	// closes, though this menu is still open: the Fader Menu after a save loaded (the cursor
 	// showed, then went about a second later), or another mod's HUD menu closing as the window
 	// opened, before this menu's first frame. The cursor is then gone and the mouse moves it no
-	// more. Every other event returns after a bool and the window's open state.
-	class CursorCloseSink final : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
+	// more. With Config::allowConsole it also follows the console, whether the window is open or
+	// not, since the window may open over it. Every other event returns after two bools and the
+	// window's open state.
+	class MenuSink final : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
 	{
 	public:
 		RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
 		{
-			if (a_event && !a_event->opening && g_config.isOpen() && a_event->menuName == RE::CursorMenu::MENU_NAME) {
+			if (!a_event) {
+				return RE::BSEventNotifyControl::kContinue;
+			}
+			if (g_config.allowConsole && a_event->menuName == RE::Console::MENU_NAME) {
+				g_consoleOpen = a_event->opening;
+			} else if (!a_event->opening && g_config.isOpen() && a_event->menuName == RE::CursorMenu::MENU_NAME) {
 				g_cursorClosed = true;
 			}
 			return RE::BSEventNotifyControl::kContinue;
 		}
 
-		static CursorCloseSink& Get()
+		static MenuSink& Get()
 		{
-			static CursorCloseSink sink;
+			static MenuSink sink;
 			return sink;
 		}
 	};
 
-	// Shows the Cursor Menu again once per close CursorCloseSink saw.
+	// Shows the Cursor Menu again once per close MenuSink saw.
 	// Contract: game thread, from OverlayMenu::AdvanceMovie, so only while this menu is open: the
 	// close that follows this menu's own close is never undone.
 	void ShowCursorMenuAgain()
@@ -353,6 +400,7 @@ namespace
 				g_cursorClosed = false;  // a close seen after the last window's own close
 				g_cursorReshowLogged = false;
 				g_pressedInWindow.clear();
+				g_pressedForGame.clear();
 				break;
 			case RE::UI_MESSAGE_TYPE::kHide:
 			case RE::UI_MESSAGE_TYPE::kForceHide:
@@ -384,7 +432,7 @@ namespace
 
 	// --- Input ----------------------------------------------------------------
 
-	// A button by device and ID, as g_pressedInWindow and g_owedReleases keep it.
+	// A button by device and ID, as g_pressedInWindow and g_pressedForGame keep it.
 	std::uint64_t ButtonKey(const RE::ButtonEvent& a_button)
 	{
 		return (static_cast<std::uint64_t>(a_button.GetDevice()) << 32) | a_button.GetIDCode();
@@ -416,6 +464,85 @@ namespace
 		g_owedReleases.push_back({ button->GetDevice(), button->GetIDCode(), button->HeldDuration(), std::chrono::steady_clock::now() });
 	}
 
+	// Records what the game took of a button event while the console was open over the window: a
+	// press, so its release goes to the game too once the console has closed (Esc or the console's
+	// key closing it); a release, which ends what either list held of its button.
+	// Contract: game thread, from the input dispatch.
+	void RecordGameButton(const RE::InputEvent& a_event)
+	{
+		const auto* button = a_event.AsButtonEvent();
+		if (!button) {
+			return;
+		}
+		const auto key = ButtonKey(*button);
+		if (button->IsDown()) {
+			g_pressedForGame.push_back(key);
+			return;
+		}
+		if (button->IsPressed()) {
+			return;  // held
+		}
+		std::erase(g_pressedForGame, key);
+		std::erase(g_pressedInWindow, key);
+	}
+
+	// Dispatches one button event alone to the game, with the gameplay mapping of its button.
+	// Contract: game thread, from the input dispatch.
+	void DispatchButton(RE::BSTEventSource<RE::InputEvent*>* a_dispatcher, RE::INPUT_DEVICE a_device, std::uint32_t a_idCode, float a_value,
+		float a_heldSecs)
+	{
+		auto*                   controls = RE::ControlMap::GetSingleton();
+		static RE::ButtonEvent* event = RE::ButtonEvent::Create(RE::INPUT_DEVICE::kKeyboard, "", 0, 0.0f, 0.0f);  // kept for reuse
+		if (!controls || !event) {
+			return;
+		}
+		event->device = a_device;
+		event->SetUserEvent(RE::BSFixedString(controls->GetUserEventName(a_idCode, a_device)));
+		event->SetIDCode(a_idCode);
+		event->GetRuntimeData().value = a_value;
+		event->GetRuntimeData().heldDownSecs = a_heldSecs;
+		event->next = nullptr;
+		RE::InputEvent* const one[] = { event };
+		InputDispatchHook::func(a_dispatcher, one);
+	}
+
+	// Whether the button is the keyboard key the game maps to the console in gameplay.
+	bool IsConsoleKey(const RE::ButtonEvent& a_button)
+	{
+		const auto* controls = RE::ControlMap::GetSingleton();
+		const auto* events = RE::UserEvents::GetSingleton();
+		return controls && events && a_button.GetDevice() == RE::INPUT_DEVICE::kKeyboard &&
+		       a_button.GetIDCode() == controls->GetMappedKey(events->console.c_str(), RE::INPUT_DEVICE::kKeyboard);
+	}
+
+	// With Config::allowConsole, gives the game, besides the window, the press of the console's
+	// key while no text field of the window takes typing, so the console opens over the window,
+	// and the release of every button the game took the press of. Returns whether it did.
+	// Contract: game thread, from the input dispatch, while the window is open and the console
+	// is not.
+	bool GiveConsoleKey(RE::BSTEventSource<RE::InputEvent*>* a_dispatcher, const RE::InputEvent& a_event)
+	{
+		const auto* button = a_event.AsButtonEvent();
+		if (!g_config.allowConsole || !button || (button->IsPressed() && !button->IsDown())) {
+			return false;  // held buttons stay with the window
+		}
+		const auto key = ButtonKey(*button);
+		if (button->IsDown()) {
+			if (g_typingInWindow || !IsConsoleKey(*button)) {
+				return false;
+			}
+			g_pressedForGame.push_back(key);
+		} else {
+			const auto pressed = std::ranges::find(g_pressedForGame, key);
+			if (pressed == g_pressedForGame.end()) {
+				return false;
+			}
+			g_pressedForGame.erase(pressed);
+		}
+		DispatchButton(a_dispatcher, button->GetDevice(), button->GetIDCode(), button->Value(), button->HeldDuration());
+		return true;
+	}
+
 	// Gives the game the releases it is owed, one event each with the gameplay mapping of its
 	// button and the time it was held up to now (a long hold, so a tap's action, the POV toggle,
 	// does not fire). A release handed over while the window was open did not free the button
@@ -424,36 +551,21 @@ namespace
 	// Contract: game thread, from the input dispatch, once the window's menu is off the stack.
 	void GiveOwedReleases(RE::BSTEventSource<RE::InputEvent*>* a_dispatcher)
 	{
-		auto* controls = RE::ControlMap::GetSingleton();
-		if (!controls) {
-			g_owedReleases.clear();
-			return;
-		}
-		static RE::ButtonEvent* release = RE::ButtonEvent::Create(RE::INPUT_DEVICE::kKeyboard, "", 0, 0.0f, 0.0f);  // kept for reuse
-		if (!release) {
-			g_owedReleases.clear();
-			return;
-		}
 		const auto now = std::chrono::steady_clock::now();
 		for (const auto& owed : g_owedReleases) {
 			const auto held = owed.heldSecs + std::chrono::duration<float>(now - owed.releasedAt).count();
-			release->device = owed.device;
-			release->SetUserEvent(RE::BSFixedString(controls->GetUserEventName(owed.idCode, owed.device)));
-			release->SetIDCode(owed.idCode);
-			release->GetRuntimeData().value = 0.0f;
-			release->GetRuntimeData().heldDownSecs = held;
-			release->next = nullptr;
-			RE::InputEvent* const one[] = { release };
-			InputDispatchHook::func(a_dispatcher, one);
+			DispatchButton(a_dispatcher, owed.device, owed.idCode, 0.0f, held);
 		}
 		g_owedReleases.clear();
 	}
 
 	// Contract: game thread. While the window is open every event goes to the window and
 	// none to the game, so the player cannot act (attack, draw, move); the window moves the
-	// game's cursor itself. The dispatch still runs, with an empty list, as it does for a
-	// batch with nothing to show. After the close, the first dispatch with the window's
-	// menu gone first gives the game the releases it is owed.
+	// game's cursor itself. With Config::allowConsole the console's key reaches the game too
+	// (GiveConsoleKey), and while the console is open over the window every event goes to the
+	// game alone. The dispatch still runs, with an empty list, as it does for a batch with
+	// nothing to show. After the close, the first dispatch with the window's menu gone first
+	// gives the game the releases it is owed.
 	void InputDispatchHook::thunk(RE::BSTEventSource<RE::InputEvent*>* a_dispatcher, RE::InputEvent* const* a_events)
 	{
 		if (!a_events || !*a_events || !g_config.isOpen()) {
@@ -465,9 +577,18 @@ namespace
 			func(a_dispatcher, a_events);
 			return;
 		}
+		if (ConsoleOverWindow()) {
+			for (auto* event = *a_events; event; event = event->next) {
+				RecordGameButton(*event);
+			}
+			func(a_dispatcher, a_events);
+			return;
+		}
 		g_config.queueInput(a_events);
 		for (auto* event = *a_events; event; event = event->next) {
-			RecordButton(*event);
+			if (!GiveConsoleKey(a_dispatcher, *event)) {
+				RecordButton(*event);
+			}
 		}
 		RE::InputEvent* const none[] = { nullptr };
 		func(a_dispatcher, none);
@@ -552,7 +673,7 @@ namespace Overlay
 			return;
 		}
 		ui->Register(g_config.menuName.c_str(), OverlayMenu::Create);
-		ui->AddEventSink<RE::MenuOpenCloseEvent>(&CursorCloseSink::Get());
+		ui->AddEventSink<RE::MenuOpenCloseEvent>(&MenuSink::Get());
 		g_menuRegistered = true;
 		logger::info("{} menu registered", g_config.pluginName);
 	}

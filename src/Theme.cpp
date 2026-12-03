@@ -2447,20 +2447,57 @@ namespace
 		a_draw->AddConcavePolyFilled(hammer.data(), static_cast<int>(hammer.size()), a_color);
 	}
 
-	// A chest: a box with a domed lid, the lid's edge across the whole, a clasp hanging from
-	// that edge over the box's middle.
+	// After "Color swatch" by Assetwave on Flaticon (Premium licence).
+	// A swatch fan: three strips pinned at the lower left, an upright one in front, one leaning
+	// to the upper right behind it and one lying to the right behind both, each with its far
+	// end's corners rounded, the upright one's near end a half circle round the pin. Only what
+	// a strip in front does not cover is drawn. Points are the source's 24 square, y down, on
+	// the middle of its 1.5 wide stroke.
 	void DrawChestIcon(ImDrawList* a_draw, const IconFrame& a_frame, ImU32 a_color, float a_thick)
 	{
-		constexpr float kLeft = 0.16f;
-		constexpr float kRight = 0.84f;
-		constexpr float kLidEdge = 0.50f;  // where the lid meets the box, of the side
+		constexpr float  kSource = 24.0f;    // the source's square
+		constexpr float  kScale = 0.90f;     // about the middle, to the other icons' height
+		constexpr float  kCorner = 2.0f;     // a far end's corner radius
+		constexpr float  kHalfWidth = 4.0f;  // a strip's half width, the upright one's near-end radius
+		constexpr ImVec2 kPin{ 6.75f, 17.25f };
+		constexpr ImVec2 kDot{ 6.583f, 17.163f };  // the pin's head, where the source has it
+		constexpr float  kDotRadius = 2.0f;
+		constexpr float  kQuarter = IM_PI * 0.5f;  // a quarter turn, clockwise from the right as ImGui's arcs run
+		constexpr float  kEighth = IM_PI * 0.25f;
 
-		const float s = a_frame.side;
-		StrokeRect(a_draw, a_frame.Pixel(kLeft, kLidEdge), a_frame.Pixel(kRight, 0.86f), 0.04f * s, a_color, a_thick);
-		a_draw->PathLineTo(a_frame.Pixel(kLeft, kLidEdge));
-		a_draw->PathBezierCubicCurveTo(a_frame.Curve(kLeft, 0.20f), a_frame.Curve(kRight, 0.20f), a_frame.Pixel(kRight, kLidEdge));
+		const float scale = kScale * a_frame.side / kSource;
+		const auto  fraction = [&](float a_v) { return 0.5f + (a_v / kSource - 0.5f) * kScale; };
+		const auto  at = [&](float a_x, float a_y) { return a_frame.Curve(fraction(a_x), fraction(a_y)); };
+		const auto  arc = [&](ImVec2 a_centre, float a_radius, float a_from, float a_to) { a_draw->PathArcTo(at(a_centre.x, a_centre.y), a_radius * scale, a_from, a_to); };
+		// ImGui's lines end square: an end that meets another line at an angle gets a round cap.
+		const auto cap = [&](float a_x, float a_y) { a_draw->AddCircleFilled(at(a_x, a_y), a_thick * 0.5f, a_color); };
+
+		// The upright strip, whole: the top corners, the right side, the half circle, the left side.
+		arc({ kPin.x - kHalfWidth + kCorner, 4.75f }, kCorner, IM_PI, 3.0f * kQuarter);
+		arc({ kPin.x + kHalfWidth - kCorner, 4.75f }, kCorner, 3.0f * kQuarter, 4.0f * kQuarter);
+		a_draw->PathLineTo(at(kPin.x + kHalfWidth, kPin.y));
+		arc(kPin, kHalfWidth, 0.0f, IM_PI);
+		a_draw->PathStroke(a_color, ImDrawFlags_Closed, a_thick);
+
+		// The leaning strip, out from behind the upright one's right side: its upper left side,
+		// the far end's two corners, its lower right side down to the upright one's half circle.
+		a_draw->PathLineTo(at(10.75f, 7.594f));
+		arc({ 14.175f, 6.997f }, kCorner, -3.0f * kEighth, -kEighth);
+		arc({ 17.003f, 9.825f }, kCorner, -kEighth, kEighth);
+		a_draw->PathLineTo(at(9.578f, 20.078f));
 		a_draw->PathStroke(a_color, ImDrawFlags_None, a_thick);
-		StrokeRect(a_draw, a_frame.Pixel(0.44f, kLidEdge - 0.04f), a_frame.Pixel(0.56f, kLidEdge + 0.12f), 0.02f * s, a_color, a_thick);
+		cap(9.578f, 20.078f);
+
+		// The lying strip, out from under the leaning one's lower right side: its top, the far
+		// end's two corners, its bottom to the upright one's half circle, which it meets flush.
+		a_draw->PathLineTo(at(16.407f, 13.25f));
+		arc({ 19.25f, 15.25f }, kCorner, -kQuarter, 0.0f);
+		arc({ 19.25f, 19.25f }, kCorner, 0.0f, kQuarter);
+		a_draw->PathLineTo(at(kPin.x, kPin.y + kHalfWidth));
+		a_draw->PathStroke(a_color, ImDrawFlags_None, a_thick);
+		cap(16.407f, 13.25f);
+
+		a_draw->AddCircleFilled(at(kDot.x, kDot.y), kDotRadius * scale, a_color);
 	}
 
 	// Two people, heads and shoulders: one in front at the left, and the head and right shoulder
@@ -2605,7 +2642,7 @@ namespace
 
 	// Where a Theme::HeadingIcon's drawing is centred vertically, of its frame's side: halfway
 	// between its topmost and lowest points, which the drawings above put off the frame's
-	// middle (the backpack's handle is short of the top, the chest's lid is).
+	// middle (the backpack's handle is short of the top, the people's heads are).
 	float HeadingIconCentre(Theme::HeadingIcon a_icon)
 	{
 		switch (a_icon) {
@@ -2615,12 +2652,11 @@ namespace
 			return 0.515f;  // the neck's top 0.10 to the feet 0.93
 		case Theme::HeadingIcon::kBareForm:
 			return 0.5225f;  // the neck's top 0.115 to the feet 0.93
-		case Theme::HeadingIcon::kChest:
-			return 0.57f;  // the lid's top 0.275 to the box's bottom 0.86
 		case Theme::HeadingIcon::kPeople:
 			return 0.515f;  // the head behind's top 0.17 to the shoulders' bottom 0.86
 		case Theme::HeadingIcon::kStar:
 		case Theme::HeadingIcon::kWardrobe:   // the crest to the legs, the source's square about the middle
+		case Theme::HeadingIcon::kChest:      // the swatch fan's source square about the middle
 		case Theme::HeadingIcon::kPalette:    // the board, round about the frame's middle
 		case Theme::HeadingIcon::kLightning:  // the top 0.06 to the tip 0.94
 		case Theme::HeadingIcon::kHammer:     // the head's corner 0.11 to the handle's 0.89

@@ -399,7 +399,7 @@ namespace Theme
 		kDressedForm,  // an outfit row's mark of the outfit worn now
 		kBareForm,     // an outfit row's mark of the Default, the Dress tab's form
 		kWardrobe,     // the Wardrobe tab's wardrobe
-		kChest,        // the Chests tab's chest
+		kChest,        // the Collections tab's swatch fan (the chests it stood for gave the name)
 		kStar,         // the Situations tab's star
 		kPalette,      // the Appearance tab's palette
 		kLightning,    // a lightning bolt, filled
@@ -829,7 +829,7 @@ namespace Theme
 		kWardrobe,    // a wardrobe: a double arched cornice over two doors and a drawer, on short legs
 		kSituations,  // the star, point down, that marks an outfit chosen for a situation (OutfitMarks)
 		kGroups,      // two people, heads and shoulders, one behind the other
-		kChests,      // a chest: a domed lid on a box, a clasp where they meet
+		kChests,      // a swatch fan: three strips pinned at the lower left, one upright, one leaning, one lying
 		kAppearance   // a painter's palette
 	};
 

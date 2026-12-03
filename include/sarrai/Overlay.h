@@ -26,6 +26,12 @@ namespace Overlay
 		std::filesystem::path assetFolder;     // holds fonts/ and textures/ (Theme), relative to the game folder
 		std::string           defaultIconKey;  // the row icon drawn for a key with no PNG (Theme::LoadTextures); "" for none
 
+		// Lets the console open over the window: its key opens it while no text field of the
+		// window takes typing, and the game gets every input until it closes. Off, the game sees
+		// no input while the window is open, so nothing saves then; a save typed in the console
+		// keeps whatever the window changed for the time it is open.
+		bool allowConsole = false;
+
 		// Contract: render thread, once, as the overlay starts: the row icons for Theme::LoadTextures.
 		std::vector<Theme::IconFile> (*iconFiles)() = nullptr;
 

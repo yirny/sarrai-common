@@ -183,6 +183,12 @@ namespace Theme
 	// Contract: the label is shown as is and is the ImGui ID.
 	bool LeftLineLink(const char* label);
 
+	// LeftLineLink with `icon` (HeadingIcon, below) before its label, inside its click area: a
+	// square of the link's font size with 1px lines at 1080p, 4px before the label, in the
+	// label's colour and lit with it, its drawing centred on the capitals.
+	// Contract: the label is shown as is and is the ImGui ID.
+	bool LeftLineLink(HeadingIcon icon, const char* label);
+
 	// LineLink on a label's line (call it right after LabelText or LabelHelpMark): `label` at
 	// the line's right end, its capitals level with the label's in every skin; the line keeps
 	// the item spacing below it.
@@ -411,7 +417,8 @@ namespace Theme
 		kLightning,    // a lightning bolt, filled
 		kHammer,       // a smith's hammer, filled
 		kPeople,       // the Groups tab's two people, one behind the other
-		kLayers        // a layer outfit's badge, two diamonds one over the other, outlined
+		kLayers,       // a layer outfit's badge, two diamonds one over the other, outlined
+		kReload        // two arrows following each other round a circle
 	};
 
 	// A part of HeadingText's run subtitle or of HeadingRunText's line. With `icon` (a square as LabelText draws it) or

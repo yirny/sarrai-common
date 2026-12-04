@@ -2757,7 +2757,8 @@ namespace
 	// A warning: a filled triangle, point up, its corners round, with an exclamation mark in it:
 	// a bar narrowing downwards over a dot. A fill cannot have a hole, so the mark is drawn over
 	// the triangle in the window's colour. Points are in the source's 30 square, y down, x from
-	// its centre line; the left half mirrors the right one.
+	// its centre line; the left half mirrors the right one. The mark takes the background of the
+	// window it is drawn in: a popup's or a tooltip's, else the window's.
 	void DrawWarningIcon(ImDrawList* a_draw, const IconFrame& a_frame, ImU32 a_color, float)
 	{
 		constexpr float  kSource = 30.0f;  // the source's square
@@ -2793,7 +2794,9 @@ namespace
 		a_draw->PathFillConvex(a_color);
 
 		// The mark, as see-through as the triangle (a faded row's).
-		const ImU32 mark = WithAlpha(ImGui::GetColorU32(ImGuiCol_WindowBg), (a_color >> IM_COL32_A_SHIFT) & 0xFF);
+		const auto* root = ImGui::GetCurrentWindow()->RootWindow;
+		const bool  popup = root && (root->Flags & (ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip)) != 0;
+		const ImU32 mark = WithAlpha(ImGui::GetColorU32(popup ? ImGuiCol_PopupBg : ImGuiCol_WindowBg), (a_color >> IM_COL32_A_SHIFT) & 0xFF);
 		a_draw->PathArcTo(at(kBarShoulder, 1.0f), kBarShoulderRadius * unit, -0.5f * IM_PI, 0.0f);
 		a_draw->PathArcTo(at(kBarFoot, 1.0f), kBarFootRadius * unit, 0.0f, IM_PI);
 		a_draw->PathArcTo(at(kBarShoulder, -1.0f), kBarShoulderRadius * unit, IM_PI, 1.5f * IM_PI);
@@ -3870,9 +3873,38 @@ namespace Theme
 
 	namespace
 	{
+		// The square of a LinkRun's warning mark, and the room it takes before the run's text.
+		float RunMarkSide()
+		{
+			return ImGui::GetTextLineHeight() - kHeadingIconShrink * g_scale;  // as SituationHeading's
+		}
+
+		float RunMarkRoom()
+		{
+			return RunMarkSide() + ImGui::GetStyle().ItemInnerSpacing.x;
+		}
+
+		// The room the warning marks of the runs starting in [`a_from`, `a_to`) of `a_text`
+		// take (LinkRun::warning).
+		float MarksWithin(std::span<const LinkRun> a_runs, const char* a_text, const char* a_from, const char* a_to)
+		{
+			float       room = 0.0f;
+			const char* start = a_text;
+			for (const auto& run : a_runs) {
+				const std::size_t length = std::strlen(run.text);
+				if (run.warning && length > 0 && start >= a_from && start < a_to) {
+					room += RunMarkRoom();
+				}
+				start += length;
+			}
+			return room;
+		}
+
 		// `a_text`, the runs' texts joined, laid out wrapped to `a_wrapWidth` in the current
-		// font as TextWrapped lays it out: calls `a_piece(run, begin, end, offset, width)` for
-		// each part of a run on one line, `offset` its top left from the text's. Returns the
+		// font as TextWrapped lays it out, a line narrowed by the room of the warning marks on
+		// it: calls `a_piece(run, begin, end, offset, width, mark)` for each part of a run on
+		// one line, `offset` its top left from the text's, `mark` the room of the run's warning
+		// mark before its text there (0 for none), `width` that of the text alone. Returns the
 		// number of lines.
 		template <class Piece>
 		int LayOutLinkRuns(std::span<const LinkRun> a_runs, std::string_view a_text, float a_wrapWidth, Piece&& a_piece)
@@ -3883,22 +3915,35 @@ namespace Theme
 			const char* begin = a_text.data();
 			const char* end = begin + a_text.size();
 			std::size_t run = 0;
+			std::size_t runStart = 0;
 			std::size_t runEnd = a_runs.empty() ? 0 : std::strlen(a_runs[0].text);
 			int         lines = 0;
 			for (const char* line = begin; line < end; ++lines) {
-				const char* lineEnd = font->CalcWordWrapPosition(size, line, end, a_wrapWidth);
-				if (lineEnd <= line) {
-					lineEnd = line + 1;  // ImGui puts at least a character on a line; never loop on none
+				// Narrowed by the marks on the line; narrower, the line may hold fewer, so again
+				// until the room kept covers them.
+				const char* lineEnd = nullptr;
+				for (float kept = 0.0f;;) {
+					lineEnd = font->CalcWordWrapPosition(size, line, end, (std::max)(1.0f, a_wrapWidth - kept));
+					if (lineEnd <= line) {
+						lineEnd = line + 1;  // ImGui puts at least a character on a line; never loop on none
+					}
+					const float marks = MarksWithin(a_runs, begin, line, lineEnd);
+					if (marks <= kept) {
+						break;
+					}
+					kept = marks;
 				}
 				float x = 0.0f;
 				for (const char* at = line; at < lineEnd;) {
 					while (begin + runEnd <= at) {  // empty runs too
+						runStart = runEnd;
 						runEnd += std::strlen(a_runs[++run].text);
 					}
 					const char* pieceEnd = (std::min)(lineEnd, begin + runEnd);
 					const float width = font->CalcTextSizeA(size, FLT_MAX, 0.0f, at, pieceEnd).x;
-					a_piece(run, at, pieceEnd, ImVec2(x, static_cast<float>(lines) * lineHeight), width);
-					x += width;
+					const float mark = a_runs[run].warning && at == begin + runStart ? RunMarkRoom() : 0.0f;
+					a_piece(run, at, pieceEnd, ImVec2(x, static_cast<float>(lines) * lineHeight), width, mark);
+					x += mark + width;
 					at = pieceEnd;
 				}
 				line = ImTextCalcWordWrapNextLineStart(lineEnd, end);
@@ -3922,9 +3967,9 @@ namespace Theme
 		const float  lineHeight = ImGui::GetTextLineHeight();
 		const ImVec2 mouse = ImGui::GetIO().MousePos;
 		int          under = -1;
-		const int    lines = LayOutLinkRuns(a_runs, text, wrapWidth, [&](std::size_t a_run, const char*, const char*, ImVec2 a_offset, float a_width) {
+		const int    lines = LayOutLinkRuns(a_runs, text, wrapWidth, [&](std::size_t a_run, const char*, const char*, ImVec2 a_offset, float a_width, float a_mark) {
 			const ImVec2 topLeft(origin.x + a_offset.x, origin.y + a_offset.y);
-			if (a_runs[a_run].link && ImRect(topLeft, ImVec2(topLeft.x + a_width, topLeft.y + lineHeight)).Contains(mouse)) {
+			if (a_runs[a_run].link && ImRect(topLeft, ImVec2(topLeft.x + a_mark + a_width, topLeft.y + lineHeight)).Contains(mouse)) {
 				under = static_cast<int>(a_run);
 			}
 		});
@@ -3939,10 +3984,15 @@ namespace Theme
 		const ImU32 lit = LinkColor(true);
 		const float underlineY = std::round(ImGui::GetFontBaked()->Ascent + g_scale);  // 1px under the baseline at 1080p
 		const float thick = (std::max)(1.0f, std::round(g_scale));
-		LayOutLinkRuns(a_runs, text, wrapWidth, [&](std::size_t a_run, const char* a_begin, const char* a_end, ImVec2 a_offset, float a_width) {
-			const ImVec2 at(origin.x + a_offset.x, origin.y + a_offset.y);
-			const bool   on = a_lit && static_cast<int>(a_run) == hovered;
-			const ImU32  own = a_runs[a_run].color != 0 ? ImGui::GetColorU32(a_runs[a_run].color) : plain;  // the style alpha applied, as to the text colour
+		const float markSide = RunMarkSide();
+		LayOutLinkRuns(a_runs, text, wrapWidth, [&](std::size_t a_run, const char* a_begin, const char* a_end, ImVec2 a_offset, float a_width, float a_mark) {
+			const bool  on = a_lit && static_cast<int>(a_run) == hovered;
+			const ImU32 own = a_runs[a_run].color != 0 ? ImGui::GetColorU32(a_runs[a_run].color) : plain;  // the style alpha applied, as to the text colour
+			if (a_mark > 0.0f) {
+				const IconFrame frame{ ImVec2(origin.x + a_offset.x, origin.y + a_offset.y + (lineHeight - markSide) * 0.5f), markSide };
+				DrawWarningIcon(draw, frame, on ? lit : own, thick);
+			}
+			const ImVec2 at(origin.x + a_offset.x + a_mark, origin.y + a_offset.y);
 			draw->AddText(at, on ? lit : own, a_begin, a_end);
 			if (on) {
 				draw->AddRectFilled(ImVec2(at.x, at.y + underlineY), ImVec2(at.x + a_width, at.y + underlineY + thick), lit);
@@ -4128,6 +4178,25 @@ namespace Theme
 		PushLabelSpacing();  // the line's gap below stays LabelText's
 		ImGui::TextDisabled("%s", kHelpMark);
 		const bool hovered = ImGui::IsItemHovered();
+		ImGui::PopStyleVar();
+		ImGui::PopFont();
+		return hovered;
+	}
+
+	bool LabelWarningMark()
+	{
+		PushLabelFont();
+		ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+		PushLabelSpacing();  // the line's gap below stays LabelText's
+		// As FieldLineText draws a label's icon: its square centred on the capitals, which sit
+		// high on the line, in the label's grey through the style alpha.
+		const float  side = kHeadingIconSide * g_scale;
+		const ImVec2 topLeft = ImGui::GetCursorScreenPos();
+		ImGui::Dummy(ImVec2(side, ImGui::GetTextLineHeight()));
+		const bool      hovered = ImGui::IsItemHovered();
+		const IconFrame frame{ ImVec2(topLeft.x, topLeft.y + CapsMiddle() - side * 0.5f), side };
+		const ImU32     grey = ImGui::GetColorU32(ImGui::ColorConvertU32ToFloat4(LabelGrey()));
+		DrawWarningIcon(ImGui::GetWindowDrawList(), frame, grey, (std::max)(1.0f, g_scale));
 		ImGui::PopStyleVar();
 		ImGui::PopFont();
 		return hovered;

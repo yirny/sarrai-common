@@ -156,6 +156,12 @@ namespace Theme
 	// caller's tooltip.
 	bool LabelHelpMark();
 
+	// A warning mark right after the label just laid out (call it right after LabelText, or
+	// after its LabelHelpMark): SituationHeadingLook's triangle at LabelText's icon size, in the
+	// label's grey, centred on its capitals, keeping its line's gap below. Returns true while
+	// hovered, for the caller's tooltip.
+	bool LabelWarningMark();
+
 	// LabelLink without the plus mark, `label` followed inside its click area by a greyed
 	// "(?)": text only at the right end of the label line just laid out (call it right after
 	// LabelText), in the small font, lit while hovered. `*hovered` tells the caller to show the help. Returns
@@ -457,12 +463,15 @@ namespace Theme
 	void RunTextWrapped(std::span<const SubtitleRun> parts);
 
 	// A part of RunLinks' text: a link, or what sits between links (a comma, a full stop); its
-	// colour packed as ImGui's ImU32, 0 for the text colour.
+	// colour packed as ImGui's ImU32, 0 for the text colour. With `warning`, the run starts with
+	// SituationHeadingLook's warning mark in the run's colour, which a line break never parts
+	// from its text.
 	struct LinkRun
 	{
 		const char* text;
 		bool        link = true;
 		unsigned    color = 0;
+		bool        warning = false;
 	};
 
 	// Body text made of `runs`, wrapped at the text wrap position pushed, else to the content

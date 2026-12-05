@@ -2605,6 +2605,40 @@ namespace
 		cap(436.0f, 45.0f);
 	}
 
+	// After "Reload" by shin_icons on Flaticon (Premium licence).
+	// Two arrows following each other round a circle, clockwise: an arc over the top that ends
+	// in the corner of an arrowhead at the upper right, its arms up and to the left, and the
+	// same turned half round, under the bottom to the lower left. Points are in the source's 24
+	// square, y down, on the middle of its 2 wide stroke.
+	void DrawReloadIcon(ImDrawList* a_draw, const IconFrame& a_frame, ImU32 a_color, float a_thick)
+	{
+		constexpr float  kSource = 24.0f;         // the source's square
+		constexpr float  kMiddle = 12.0f;         // the circle's centre, both ways
+		constexpr float  kRadius = 9.0f;          // the circle
+		constexpr float  kTail = 0.224f;          // an arc's free end, past the circle's side (radians)
+		constexpr float  kHead = 0.340f;          // an arc's end at its arrowhead's corner, short of the other side (radians)
+		constexpr ImVec2 kCorner{ 21.0f, 9.0f };  // the upper arrowhead's corner
+		constexpr float  kArm = 4.0f;             // an arrowhead's arm
+
+		const ImVec2 centre = a_frame.Curve(0.5f, 0.5f);
+		const float  scale = a_frame.side / kSource;
+		// ImGui's lines end square: a free end gets the source's round cap.
+		const auto cap = [&](ImVec2 a_end) { a_draw->AddCircleFilled(a_end, a_thick * 0.5f, a_color); };
+		// `turn` 1 draws the upper arrow, -1 the lower one: the upper one turned half round.
+		for (const float turn : { 1.0f, -1.0f }) {
+			const auto  at = [&](float a_x, float a_y) { return ImVec2(centre.x + (a_x - kMiddle) * scale * turn, centre.y + (a_y - kMiddle) * scale * turn); };
+			const float from = (turn > 0.0f ? IM_PI : 0.0f) + kTail;  // clockwise from the right, as ImGui's arcs run
+			a_draw->PathArcTo(centre, kRadius * scale, from, from + IM_PI - kTail - kHead);
+			a_draw->PathStroke(a_color, ImDrawFlags_None, a_thick);
+			cap(ImVec2(centre.x + std::cos(from) * kRadius * scale, centre.y + std::sin(from) * kRadius * scale));
+
+			const std::array<ImVec2, 3> head{ at(kCorner.x, kCorner.y - kArm), at(kCorner.x, kCorner.y), at(kCorner.x - kArm, kCorner.y) };
+			a_draw->AddPolyline(head.data(), static_cast<int>(head.size()), a_color, ImDrawFlags_None, a_thick);
+			cap(head.front());
+			cap(head.back());
+		}
+	}
+
 	// What draws a Theme::HeadingIcon; nullptr for none.
 	void DrawPaletteIcon(ImDrawList* a_draw, const IconFrame& a_frame, ImU32 a_color, float a_thick);
 
@@ -2634,6 +2668,8 @@ namespace
 			return DrawPeopleIcon;
 		case Theme::HeadingIcon::kLayers:
 			return DrawLayersIcon;
+		case Theme::HeadingIcon::kReload:
+			return DrawReloadIcon;
 		case Theme::HeadingIcon::kNone:
 			break;
 		}
@@ -2661,6 +2697,7 @@ namespace
 		case Theme::HeadingIcon::kLightning:  // the top 0.06 to the tip 0.94
 		case Theme::HeadingIcon::kHammer:     // the head's corner 0.11 to the handle's 0.89
 		case Theme::HeadingIcon::kLayers:     // the pair about the frame's middle
+		case Theme::HeadingIcon::kReload:     // the circle about the frame's middle
 		case Theme::HeadingIcon::kNone:
 			break;
 		}
@@ -3182,15 +3219,15 @@ namespace
 	}
 
 	// A link's click area at the cursor, `a_size` (screen pixels, at least 1 each way), with
-	// `a_label` at its top left in LinkColor, lit while hovered. Returns true when clicked;
-	// `a_hovered` (if any) says whether it is hovered.
+	// `a_label` at its top left, `a_indent` in from it, in LinkColor, lit while hovered. Returns
+	// true when clicked; `a_hovered` (if any) says whether it is hovered.
 	// Contract: in the font `a_size` was measured in; the label is the ImGui ID.
-	bool LinkButton(const char* a_label, ImVec2 a_size, bool* a_hovered = nullptr)
+	bool LinkButton(const char* a_label, ImVec2 a_size, bool* a_hovered = nullptr, float a_indent = 0.0f)
 	{
 		const ImVec2 topLeft = ImGui::GetCursorScreenPos();
 		const bool   clicked = ImGui::InvisibleButton(a_label, ImVec2((std::max)(1.0f, a_size.x), (std::max)(1.0f, a_size.y)), ImGuiButtonFlags_EnableNav);
 		const bool   hovered = ImGui::IsItemHovered();
-		ImGui::GetWindowDrawList()->AddText(topLeft, LinkColor(hovered), a_label);
+		ImGui::GetWindowDrawList()->AddText(ImVec2(topLeft.x + a_indent, topLeft.y), LinkColor(hovered), a_label);
 		if (a_hovered) {
 			*a_hovered = hovered;
 		}
@@ -4206,14 +4243,20 @@ namespace Theme
 	// on a label's line (`a_labelLine`) at its top, keeping its gap below; on a control's
 	// line centred on the line's height, keeping the control's gap. At the line's right end, or
 	// with `a_left` at its left end, where ImGui starts a line's first item, whatever the line
-	// holds already. With `a_hovered` null, no help mark.
-	bool LineEndHelpLink(const char* a_label, bool* a_hovered, bool a_labelLine, bool a_left = false)
+	// holds already. With `a_hovered` null, no help mark. `a_icon` comes before the label,
+	// inside the click area: a square of the font's size with 1px lines at 1080p, in the
+	// label's colour, its drawing centred on the capitals.
+	bool LineEndHelpLink(const char* a_label, bool* a_hovered, bool a_labelLine, bool a_left = false, HeadingIcon a_icon = HeadingIcon::kNone)
 	{
+		constexpr float kIconGap = 4.0f;  // pixels at 1080p, between the icon and the label
+
 		PushSmallFont();
 		const ImVec2 text = ImGui::CalcTextSize(a_label);
 		const bool   help = a_hovered != nullptr;
-		const float  markX = text.x + ImGui::CalcTextSize(" ").x;
-		const float  width = help ? markX + ImGui::CalcTextSize(kHelpMark).x : text.x;
+		const float  side = ImGui::GetFontSize();
+		const float  iconRoom = a_icon != HeadingIcon::kNone ? side + kIconGap * g_scale : 0.0f;
+		const float  markX = iconRoom + text.x + ImGui::CalcTextSize(" ").x;
+		const float  width = help ? markX + ImGui::CalcTextSize(kHelpMark).x : iconRoom + text.x;
 
 		ImGui::SameLine();
 		if (a_left) {
@@ -4231,10 +4274,15 @@ namespace Theme
 		if (a_labelLine) {
 			PushLabelSpacing();  // the line's gap below stays LabelText's
 		}
-		const bool clicked = LinkButton(a_label, ImVec2(width, text.y), a_hovered);
+		bool       hovered = false;
+		const bool clicked = LinkButton(a_label, ImVec2(width, text.y), &hovered, iconRoom);
 		if (a_labelLine) {
 			ImGui::PopStyleVar();
 		}
+		if (help) {
+			*a_hovered = hovered;
+		}
+		DrawIconCentredOn(ImGui::GetWindowDrawList(), a_icon, topLeft.x, topLeft.y + CapsMiddle(), side, LinkColor(hovered), (std::max)(1.0f, g_scale));
 		if (help) {
 			ImGui::GetWindowDrawList()->AddText(ImVec2(topLeft.x + markX, topLeft.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), kHelpMark);
 		}
@@ -4260,6 +4308,11 @@ namespace Theme
 	bool LeftLineLink(const char* a_label)
 	{
 		return LineEndHelpLink(a_label, nullptr, false, true);
+	}
+
+	bool LeftLineLink(HeadingIcon a_icon, const char* a_label)
+	{
+		return LineEndHelpLink(a_label, nullptr, false, true, a_icon);
 	}
 
 	// Placed from the label's own top, never the line's height: what was laid out before the
